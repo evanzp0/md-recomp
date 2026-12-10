@@ -1,0 +1,600 @@
+-- ============================================================================
+-- bizhawk_p11_mailbox_v9.lua  (P12 · 邮箱五口全家桶 / $1FFF 窗口 / 通道块 v9.0)
+-- 适用环境: BizHawk 2.11.1 (NLua) + Genesis Plus GX (gpgx64) 核心
+--           ROM: md_yuyusfws.BIN (NTSC, MAME_YM2612)
+--
+-- v9.0 = v8.0 的修复版 (v8 因三处缺陷不可用, 请勿再运行 v8 —— v8 已改为
+--        拒绝运行的重定向桩):
+--   · 缺陷1 (v8 崩溃直接原因, 用户实测): v8 用了 memory.registerread /
+--     memory.registerwrite —— 这组旧 API 在 BizHawk 2.11.1 已删除, 报错
+--     "attempt to call a nil value (field 'registerread')" (v8 line 69)。
+--     这与 v1 轮踩过的是同一个坑 (v2 轮脚本头已记录: "v1 用的
+--     memory.registerwrite/registerread/registerexec 在 2.11.1 已删除")。
+--     v9 修复: 钩子全部改回 event.on_bus_read / event.on_bus_write
+--     (回调, 地址, 名字, "M68K BUS") —— v3-v7.3 已在用户机器 7/7 实测可用。
+--   · 缺陷2 (v8 不崩也会记错值): v8 写回调签名写成 (addr,size,value),
+--     实际回调参数是 (addr, val, prev) —— val=写入新值, prev=写前旧值,
+--     v8 emit 的第三个参数 = 旧值。v9 统一 (a, val), 记写入新值。
+--   · 缺陷3 (帧语义错): v8 主循环 for line=1,262 do emu.frameadvance()
+--     —— frameadvance 推进的是"整帧"而非"扫描行", v8 的一个"逻辑帧"
+--     = 262 个真实帧: FRAMES=1800 → 约 47 万真实帧 (数小时), 且 Z80 快照
+--     帧号 (733/750/...) 全部落错帧。v9 恢复 v7.3 已验证帧循环 (一循环
+--     一帧, emu.framecount() 计数); $1FFF 信号量采样改为每帧 VS+VE 两个
+--     采样点 —— BizHawk Lua 无扫描行粒度, v8 的"逐行采样"结构性不可实现
+--     (68K 写侧 W_A01FFF 事件才是 $1FFF 窗口真值)。
+--
+-- 观测内容 (相对 v7.3 新增):
+--   ① events 新增 68K 邮箱五口全钩 (M68K BUS scope):
+--      写侧: W_A01FFB(参数) / W_A01FFC(命令) / W_A01FFD(标志) /
+--            W_A01FFE(ready) / W_A01FFF(信号量), 全量记录带 M68K PC;
+--      读侧: R_A01FFB/R_A01FFC/R_A01FFD/R_A01FFE/R_A01FFF (每帧每类限
+--            8 条 + 值翻转不限; 事件值 = Z80 RAM 域镜像地址当前字节,
+--            同 v7.3 R_A01F2A 口径 —— 68K 经 $A00000-$A01FFF 窗口访问
+--            的即 Z80 总线 $0000-$1FFF 驱动区)。
+--      → 覆盖 handoff §5.2 "$1FFF 窗口对拍" 与 §5.4 "68k $A01FFD 重写"
+--        两个 P12 观测点。原有 R_A01F2A / W_A01F2A / YM0W / YM1W /
+--        BANK68K 全保留。
+--   ② frames 每帧 VS+VE 两行, 列含 z1ffb/z1ffc/z1ffd/z1ffe 与
+--      fff1_lines (该采样点 $1FFF==1 则 1 否则 0)。
+--   ③ bank_peek 列改载 bank_68k 口径: 最近 BANK68K 事件 ($A06000 写)
+--      的原始值 —— 与引擎侧 p11_frames.csv 的 bank 列直接对拍。
+--   ④ Z80 RAM 快照 733/750/800/900/1200/1800 (v9 dump 自含, 不需与
+--      v7 dump 交叉引用)。
+--
+-- 继承 v7.3 已验证机制 (全部经用户实测):
+--   · 域名三级动态解析 + 读边界保护: 未解析成功的域一律不发读 (杜绝
+--     BizHawk "Unable to find domain ... falling back to current" 静默
+--     回落污染)。
+--   · M68K BUS 为唯一可用回调 scope ("Z80 RAM is not an available scope
+--     for Genplus-gx", 2.11.1 实测); Z80 侧总线级钩子结构性不可用。
+--   · mbus_peek_ram=N (M68K BUS 对 RAM 镜像的 peek 不真实分发, v7.3 实测)
+--     → 邮箱/驱动区值一律 Z80 RAM 域直读, 不用 M68K BUS peek。
+--   · YM 地址口锁存 ($A04000/$A04002) + 数据口事件带寄存器上下文
+--     ($A04001/$A04003); $24-$27 计数单独统计。
+--   · framecount 非 0 自动 client.reboot_core() 对齐; 钩子 GUID 校验,
+--     结束统一卸载; 单帧事件上限 2000 (计数器不受限流影响)。
+--   · 已知局限: Z80 PC 键不可用 (Z80 事件无 pc 列, 记 "-"); ym_st 列在
+--     Genesis 下恒 "-" ("Z80 BUS" 域不存在, 源码级确认)。
+--
+-- 用法 (与 v7.3 相同):
+--   1) 只挂这一个 Lua 脚本 (bizhawk_p11_mailbox_v9.lua); 运行中不要
+--      暂停 / 帧步进 / 拖动进度条
+--   2) BizHawk 打开 ROM (gpgx64 核心, NTSC, MAME_YM2612) → Lua Console
+--      → Open Script
+--   3) 若 framecount 已非 0, 脚本自动 reboot 对齐 frame 0
+--   4) 跑满 f=0..1800 自动停止 (每帧 VS+VE 两行), 约 3-6 分钟
+--   5) 结束后把输出目录里所有 md_diag_v9_* 文件打包发回
+--      (先删除此前 v8 如有遗留的 md_diag_v8_* 文件 —— v8 数据不可用)
+--
+-- 输出:
+--   md_diag_v9_frames.csv   逐帧快照 (每帧 VS+VE 两行)
+--     frame,phase,f50e,f512,f510,ready_1f2a($1F2A 字,%04X,低字节=ready
+--       字节),z1f2c,z1f2e,z1f30,z1ffe,z1ffb,z1ffc,z1ffd,fff1_lines,
+--       ym_w_68k,ym_timer_w_68k,ym_st,bank_peek
+--   md_diag_v9_events.csv   事件流 (INFO/REGS/R_A01F2A/R_A01FFx/
+--     W_A01F2A/W_A01FFx/YM0W/YM1W/BANK68K)
+--   md_diag_v9_z80_fNNNN.bin  Z80 RAM 8KB 快照 (733/750/800/900/1200/1800)
+-- ============================================================================
+
+-- ------------------------------- 配置区 ------------------------------------
+local OUT_DIR_OVERRIDE = "/home/evan/Documents/md-recomp/dump"
+local STOP_FRAME       = 1800
+local CAP_EVENTS_FRAME = 2000      -- 单帧事件记录上限(计数器不受影响)
+local REG_EVERY        = 100
+local POLL_LOG_PER_FRAME = 8       -- 读侧每帧每类最多常规记录条数(值翻转不限)
+local Z80_SNAP_FRAMES  = {[733]=1,[750]=1,[800]=1,[900]=1,[1200]=1,[1800]=1}
+
+-- ------------------------------- 基础工具 ----------------------------------
+local g_done = false
+
+local function sv(v) if v == nil then return "-" end return tostring(v) end
+local function hx(v) if v == nil then return "-" end return string.format("%X", v) end
+local function hx6(v) if v == nil then return "-" end return string.format("%06X", v) end
+local function try1(fn, ...)
+    if fn == nil then return nil end
+    local ok, r = pcall(fn, ...)
+    if ok then return r end
+    return nil
+end
+local function csvsafe(s) return tostring(s):gsub(",", ";"):gsub("[%c]", " ") end
+
+-- 修复 (v9): v7.3 的探针把 io.open 包在 pcall 里 —— 但 io.open 失败是
+-- 返回 nil 而非抛错, pcall 恒真 → 会选中不可写目录 (沙盒实测暴露;
+-- 用户机器目录存在所以从未触发)。改为直接判 nil; 另在 HOME 环境存在
+-- 时 (Linux/macOS) 先尝试 mkdir -p 自动建目录, Windows 下跳过。
+local function pick_outdir()
+    local cands = {}
+    if OUT_DIR_OVERRIDE and #OUT_DIR_OVERRIDE > 0 then cands[#cands + 1] = OUT_DIR_OVERRIDE end
+    local home = os.getenv("HOME") or "/tmp"
+    cands[#cands + 1] = home .. "/Documents/md-recomp/dump"
+    cands[#cands + 1] = "/tmp/md_diag_v9"
+    for _, d in ipairs(cands) do
+        if home ~= "/tmp" then
+            pcall(os.execute, 'mkdir -p "' .. d .. '" >/dev/null 2>&1')
+        end
+        local f = io.open(d .. "/.probe_v9", "w")
+        if f then
+            f:close()
+            pcall(os.remove, d .. "/.probe_v9")
+            return d
+        end
+    end
+    return nil
+end
+
+-- ------------------------- 内存域与寄存器探测 -------------------------------
+-- (v7.3 已验证口径: 三级域名解析; 未解析的域不发读; 所有读带边界保护)
+
+local function dom_size(name)
+    local ok, v = pcall(memory.getmemorydomainsize, name)
+    if ok and type(v) == "number" then return v end
+    return nil
+end
+
+local function dom_list()
+    local ok, t = pcall(memory.getmemorydomainlist)
+    if not ok or t == nil then return {} end
+    local names = {}
+    if type(t) == "table" then
+        for _, v in pairs(t) do names[#names + 1] = tostring(v) end
+    elseif type(t) == "string" then
+        for s in string.gmatch(t, "[^,]+") do names[#names + 1] = s end
+    end
+    table.sort(names)
+    return names
+end
+
+local DOM_NAMES = dom_list()
+local DOM_SIZES = {}
+for _, n in ipairs(DOM_NAMES) do DOM_SIZES[n] = dom_size(n) end
+
+local function norm_dom(s)
+    return (string.lower(string.gsub(tostring(s), "[%s%-_]", "")))
+end
+
+local function resolve_dom(subs, excl)
+    local wlist = {}
+    for _, w in ipairs(subs) do wlist[#wlist + 1] = norm_dom(w) end
+    local joined = table.concat(wlist, "")
+    for _, n in ipairs(DOM_NAMES) do
+        if norm_dom(n) == joined then return n end
+    end
+    for _, n in ipairs(DOM_NAMES) do
+        local ln = norm_dom(n)
+        local hit = true
+        for _, w in ipairs(wlist) do
+            if not string.find(ln, w, 1, true) then
+                hit = false
+                break
+            end
+        end
+        if hit and excl then
+            for _, e in ipairs(excl) do
+                if string.find(ln, norm_dom(e), 1, true) then
+                    hit = false
+                    break
+                end
+            end
+        end
+        if hit then return n end
+    end
+    return nil
+end
+
+local MAIN = resolve_dom({ "M68K", "BUS" }, { "Z80", "S68K" })  -- 68K 总线域(钩子唯一可用 scope)
+local Z80  = resolve_dom({ "Z80", "RAM" })                      -- Z80 物理 RAM(8KB, 驱动区 $0000-$1FFF)
+local ZBUS = resolve_dom({ "Z80", "BUS" }, { "RAM" })           -- Z80 总线视角域(Genesis 下不存在 → nil)
+
+-- 带域尺寸边界保护的读: 域缺失/越界一律返回 nil
+local function peekb(addr, dom)
+    if dom == nil or addr == nil then return nil end
+    local sz = DOM_SIZES[dom]
+    if sz == nil or addr < 0 or addr >= sz then return nil end
+    local ok, v = pcall(memory.read_u8, addr, dom)
+    if ok then return v end
+    return nil
+end
+
+-- mbus_peek_ram 自检 (v7.3 口径): M68K BUS $A02010/$A03F00 ↔ Z80RAM
+-- $0010/$1F00。N = 68K 总线 peek 对 RAM 镜像不真实分发 → 邮箱值一律
+-- Z80 RAM 域直读 (本脚本所有 Z80 侧取数均走 Z80 域, 本自检仅作记录)。
+local MBUS_PEEK_RAM = nil
+do
+    local a1 = peekb(0x0010, Z80)
+    local a2 = peekb(0x1F00, Z80)
+    if MAIN ~= nil then
+        local c1 = peekb(0xA02010, MAIN)
+        local c2 = peekb(0xA03F00, MAIN)
+        if c1 ~= nil and c2 ~= nil and a1 ~= nil and a2 ~= nil then
+            MBUS_PEEK_RAM = (c1 == a1) and (c2 == a2)
+        end
+    end
+end
+
+local function regval(key)
+    if key == nil then return nil end
+    local ok, v = pcall(emu.getregister, key)
+    if not ok or v == nil then return nil end
+    if type(v) == "number" then return v end
+    if type(v) == "string" then
+        local n = tonumber(v)
+        if n == nil then n = tonumber(v, 16) end
+        return n
+    end
+    return nil
+end
+
+-- 68K PC (GPGX 源码 PCRegisterName = "M68K PC"; v7.3 用户实测 OK)
+local R68_PC = nil
+if regval("M68K PC") ~= nil then R68_PC = "M68K PC" end
+
+local function cur_pc68()
+    local v = regval(R68_PC)
+    if v == nil then return "-" end
+    return string.format("%06X", v)
+end
+
+local function r16be(a, dom)
+    local hi = peekb(a, dom)
+    local lo = peekb(a + 1, dom)
+    if hi == nil or lo == nil then return nil end
+    return hi * 256 + lo
+end
+
+-- ------------------------------- 输出文件 ----------------------------------
+local OUTDIR = pick_outdir()
+if not OUTDIR then
+    console.log("[错误] 找不到可写目录。请把 OUT_DIR_OVERRIDE 改成已存在的绝对路径。")
+    return
+end
+console.log("[输出] 实际写入目录 = " .. OUTDIR)
+
+local FRAMES_PATH = OUTDIR .. "/md_diag_v9_frames.csv"
+local EVENTS_PATH = OUTDIR .. "/md_diag_v9_events.csv"
+
+local FRAMES = io.open(FRAMES_PATH, "w")
+local EV     = io.open(EVENTS_PATH, "w")
+if not FRAMES or not EV then
+    console.log("[错误] 输出文件创建失败: " .. OUTDIR)
+    return
+end
+
+FRAMES:write("frame,phase,f50e,f512,f510,ready_1f2a,z1f2c,z1f2e,z1f30,z1ffe,z1ffb,z1ffc,z1ffd,fff1_lines,ym_w_68k,ym_timer_w_68k,ym_st,bank_peek\n")
+EV:write("frame,kind,dom,addr,value,pc\n")
+
+-- INFO 第 1 行: 环境 + 域清单 (域清单整行请存档, 版本/核心差异以此为准)
+do
+    local ver = csvsafe(sv(try1(client.getversion)))
+    local rname = csvsafe(sv(try1(gameinfo.getromname)))
+    local dp = {}
+    for _, n in ipairs(DOM_NAMES) do
+        dp[#dp + 1] = csvsafe(n) .. ":" .. (DOM_SIZES[n] and hx(DOM_SIZES[n]) or "?")
+    end
+    local doms = table.concat(dp, ";")
+    local cur = csvsafe(sv(try1(memory.getcurrentmemorydomain)))
+    local flag = function(x) return sv(x == nil and "-" or (x and "Y" or "N")) end
+    EV:write(string.format("0,INFO,-,-,ver=%s rom=%s doms=%s cur=%s pc68=%s mbus_peek_ram=%s script=v9.0,-\n",
+        ver, rname, doms, cur, R68_PC and "OK" or "-", flag(MBUS_PEEK_RAM)))
+    console.log(string.format("BizHawk=%s ROM=%s | 输出目录=%s | 当前域=%s | M68K PC=%s | mbus_peek_ram=%s",
+        ver, rname, OUTDIR, cur, R68_PC and "OK" or "-", flag(MBUS_PEEK_RAM)))
+    console.log("[域清单] " .. doms)
+    console.log("[i] v9.0: 钩子=event.on_bus_* (M68K BUS scope); 邮箱值走 Z80 RAM 域直读; $1FFF 采样=每帧 VS+VE 两点 (无扫描行粒度), 窗口真值=W_A01FFF 事件")
+end
+
+-- 关键域缺失则终止 (不产出被回落污染的数据)
+if MAIN == nil or Z80 == nil then
+    console.log("[!] 关键内存域未解析: M68K总线=" .. sv(MAIN) .. " Z80RAM=" .. sv(Z80))
+    console.log("[!] 请把上行 [域清单] 整行 + BizHawk 版本/核心名发回给 AI。脚本终止, 未生成有效 dump。")
+    FRAMES:close(); EV:close()
+    return
+end
+
+if emu.framecount() ~= 0 then
+    console.log("[对齐] framecount ~= 0, reboot core ...")
+    pcall(client.reboot_core)
+    while emu.framecount() ~= 0 do emu.frameadvance() end
+end
+
+-- ------------------------------- 事件缓冲 ----------------------------------
+local stat = { total = 0, logged = 0 }
+local evbuf = {}
+local ev_cnt_frame = 0
+local ev_cap_frame = -1
+
+local function buf_event(kind, dom, addr, val, pc)
+    if g_done then return end
+    stat.total = stat.total + 1
+    local f = emu.framecount()
+    if f ~= ev_cap_frame then ev_cap_frame = f; ev_cnt_frame = 0 end
+    if ev_cnt_frame >= CAP_EVENTS_FRAME then return end
+    ev_cnt_frame = ev_cnt_frame + 1
+    stat.logged = stat.logged + 1
+    evbuf[#evbuf + 1] = string.format("%d,%s,%s,%04X,%02X,%s\n", f, kind, dom, addr, val, pc or "-")
+end
+
+local function flush_events()
+    if #evbuf == 0 then return end
+    if EV == nil then return end
+    for i = 1, #evbuf do
+        pcall(EV.write, EV, evbuf[i])
+    end
+    evbuf = {}
+end
+
+-- ------------------------------- 计数与状态 ---------------------------------
+local cnt_r_f2a = {0}   -- R_A01F2A (68K 轮询读 $A01F2A)
+local n_w_a01f2a = 0    -- 68K 清除写 $A01F2A 累计
+local cnt_w_ffb = {0}   -- W_A01FFB (68K 参数写)
+local cnt_w_ffc = {0}   -- W_A01FFC (68K 命令写)
+local cnt_w_ffd = {0}   -- W_A01FFD (68K 标志写)
+local cnt_w_ffe = {0}   -- W_A01FFE (68K ready 写)
+local cnt_w_fff = {0}   -- W_A01FFF (68K 信号量写)
+local cnt_r_ffb = {0}   -- R_A01FFB (68K 读)
+local cnt_r_ffc = {0}
+local cnt_r_ffd = {0}
+local cnt_r_ffe = {0}
+local cnt_r_fff = {0}
+local n_ym_w = 0        -- 68K 侧 YM 数据口写累计 ($A04001/$A04003)
+local n_ym_timer = 0    -- 68K 侧 regs $24-$27 数据写累计
+local n_bank_68 = 0     -- 68K 侧 bank 写 ($A06000)
+local bank_cur = nil    -- 最近一次 68K 侧 bank 写原始值
+local ym_addr = {nil, nil}  -- YM 地址口锁存: [1]=$A04000, [2]=$A04002
+
+-- ------------------------------- 钩子 --------------------------------------
+local HOOK_OK, HOOK_FAIL = 0, 0
+local hook_guids = {}
+local HOOKS_REG = {}
+
+local function reg_hook(dom, addr, name, fn)
+    local ok, guid = pcall(event.on_bus_write, fn, addr, name, dom)
+    if ok and guid and guid ~= "" and guid ~= "00000000-0000-0000-0000-000000000000" then
+        HOOK_OK = HOOK_OK + 1
+        hook_guids[#hook_guids + 1] = guid
+        HOOKS_REG[name] = "OK"
+    else
+        HOOK_FAIL = HOOK_FAIL + 1
+        HOOKS_REG[name] = "FAIL"
+        console.log("[!] 钩子注册失败: " .. name .. " dom=" .. dom .. " err=" .. csvsafe(tostring(guid)))
+    end
+end
+
+local function reg_hook_read(dom, addr, name, fn)
+    local ok, guid = pcall(event.on_bus_read, fn, addr, name, dom)
+    if ok and guid and guid ~= "" and guid ~= "00000000-0000-0000-0000-000000000000" then
+        HOOK_OK = HOOK_OK + 1
+        hook_guids[#hook_guids + 1] = guid
+        HOOKS_REG[name] = "OK"
+    else
+        HOOK_FAIL = HOOK_FAIL + 1
+        HOOKS_REG[name] = "FAIL"
+        console.log("[!] 钩子注册失败: " .. name .. " dom=" .. dom .. " err=" .. csvsafe(tostring(guid)))
+    end
+end
+
+-- 读侧轮询回调工厂 (v7.3 R_A01F2A 口径的推广):
+--   事件值 = Z80 RAM 域镜像地址当前字节 (不同域不与钩子互触);
+--   每帧每类限 8 条常规记录, 值翻转不受限 (置位/清零时刻必记录)。
+local poll_state = {}
+local function mk_poll_read(kind, zaddr, cnttbl)
+    return function(a)
+        if g_done then return end
+        cnttbl[1] = cnttbl[1] + 1
+        local v = peekb(zaddr, Z80) or 0xFF
+        local f = emu.framecount()
+        local st = poll_state[kind]
+        if st == nil then st = {frame = -1, cnt = 0, last = nil}; poll_state[kind] = st end
+        if st.frame ~= f then st.frame = f; st.cnt = 0 end
+        if st.cnt < POLL_LOG_PER_FRAME or v ~= st.last then
+            st.cnt = st.cnt + 1
+            st.last = v
+            buf_event(kind, "MAIN", a, v, cur_pc68())
+        end
+    end
+end
+
+-- 写侧回调工厂: 全量记录, val = 写入新值 (回调实际参数 (addr, val, prev))
+local function mk_mbwrite(kind, cnttbl)
+    return function(a, val)
+        if g_done then return end
+        cnttbl[1] = cnttbl[1] + 1
+        buf_event(kind, "MAIN", a, val or 0, cur_pc68())
+    end
+end
+
+-- 68K 清除写 $A01F2A (v7.3 原样)
+local function on_clear_write(a, val)
+    if g_done then return end
+    n_w_a01f2a = n_w_a01f2a + 1
+    buf_event("W_A01F2A", "MAIN", a, val or 0, cur_pc68())
+end
+
+-- YM 地址口 (锁存, 不记事件) 与数据口 (记事件带寄存器上下文) — v7.3 原样
+local function on_ym_addr68(a, val)
+    if g_done then return end
+    if a == 0xA04000 then ym_addr[1] = val else ym_addr[2] = val end
+end
+
+local function mk_ym_data68(part)
+    return function(a, val)
+        if g_done then return end
+        n_ym_w = n_ym_w + 1
+        local reg = ym_addr[part]
+        if reg and reg >= 0x24 and reg <= 0x27 then n_ym_timer = n_ym_timer + 1 end
+        buf_event(part == 1 and "YM0W" or "YM1W", "MAIN", reg or 0xFFFF, val or 0, cur_pc68())
+    end
+end
+
+-- bank 写 (68K 侧 $A06000 = Z80 空间镜像 bank 口) — v7.3 原样
+local function on_bank68(a, val)
+    if g_done then return end
+    n_bank_68 = n_bank_68 + 1
+    bank_cur = val
+    buf_event("BANK68K", "MAIN", a, val or 0, cur_pc68())
+end
+
+-- 注册: 全部为 M68K BUS 域 (本核心唯一可用回调 scope, v7.3 用户实测 7/7 OK)
+reg_hook_read(MAIN, 0xA01F2A, "R_A01F2A", mk_poll_read("R_A01F2A", 0x1F2A, cnt_r_f2a))
+reg_hook(MAIN, 0xA01F2A, "W_A01F2A", on_clear_write)
+reg_hook_read(MAIN, 0xA01FFB, "R_A01FFB", mk_poll_read("R_A01FFB", 0x1FFB, cnt_r_ffb))
+reg_hook_read(MAIN, 0xA01FFC, "R_A01FFC", mk_poll_read("R_A01FFC", 0x1FFC, cnt_r_ffc))
+reg_hook_read(MAIN, 0xA01FFD, "R_A01FFD", mk_poll_read("R_A01FFD", 0x1FFD, cnt_r_ffd))
+reg_hook_read(MAIN, 0xA01FFE, "R_A01FFE", mk_poll_read("R_A01FFE", 0x1FFE, cnt_r_ffe))
+reg_hook_read(MAIN, 0xA01FFF, "R_A01FFF", mk_poll_read("R_A01FFF", 0x1FFF, cnt_r_fff))
+reg_hook(MAIN, 0xA01FFB, "W_A01FFB", mk_mbwrite("W_A01FFB", cnt_w_ffb))
+reg_hook(MAIN, 0xA01FFC, "W_A01FFC", mk_mbwrite("W_A01FFC", cnt_w_ffc))
+reg_hook(MAIN, 0xA01FFD, "W_A01FFD", mk_mbwrite("W_A01FFD", cnt_w_ffd))
+reg_hook(MAIN, 0xA01FFE, "W_A01FFE", mk_mbwrite("W_A01FFE", cnt_w_ffe))
+reg_hook(MAIN, 0xA01FFF, "W_A01FFF", mk_mbwrite("W_A01FFF", cnt_w_fff))
+reg_hook(MAIN, 0xA04000, "W_A04000", on_ym_addr68)
+reg_hook(MAIN, 0xA04002, "W_A04002", on_ym_addr68)
+reg_hook(MAIN, 0xA04001, "W_A04001", mk_ym_data68(1))
+reg_hook(MAIN, 0xA04003, "W_A04003", mk_ym_data68(2))
+reg_hook(MAIN, 0xA06000, "W_A06000", on_bank68)
+
+console.log(string.format("[钩子] 成功=%d 失败=%d | 邮箱W=%s/%s/%s/%s/%s | 邮箱R=%s/%s/%s/%s/%s | poll=%s clear=%s | YM=%s bank=%s",
+    HOOK_OK, HOOK_FAIL,
+    tostring(HOOKS_REG["W_A01FFB"]), tostring(HOOKS_REG["W_A01FFC"]), tostring(HOOKS_REG["W_A01FFD"]),
+    tostring(HOOKS_REG["W_A01FFE"]), tostring(HOOKS_REG["W_A01FFF"]),
+    tostring(HOOKS_REG["R_A01FFB"]), tostring(HOOKS_REG["R_A01FFC"]), tostring(HOOKS_REG["R_A01FFD"]),
+    tostring(HOOKS_REG["R_A01FFE"]), tostring(HOOKS_REG["R_A01FFF"]),
+    tostring(HOOKS_REG["R_A01F2A"]), tostring(HOOKS_REG["W_A01F2A"]),
+    tostring(HOOKS_REG["W_A04001"]), tostring(HOOKS_REG["W_A06000"])))
+
+-- INFO 第 2 行: 逐钩子注册状态
+do
+    local names = {"R_A01F2A","W_A01F2A","R_A01FFB","R_A01FFC","R_A01FFD","R_A01FFE","R_A01FFF",
+                   "W_A01FFB","W_A01FFC","W_A01FFD","W_A01FFE","W_A01FFF",
+                   "W_A04000","W_A04002","W_A04001","W_A04003","W_A06000"}
+    local parts = {}
+    for _, k in ipairs(names) do
+        parts[#parts + 1] = k .. "=" .. tostring(HOOKS_REG[k] or "SKIP")
+    end
+    EV:write("0,INFO,-,-,hooks=" .. table.concat(parts, ";") .. ",-\n")
+end
+
+-- ------------------------------- 采样器 ------------------------------------
+-- 每行一个采样点 (每帧 VS+VE 各一次); fff1_lines = 该采样点 $1FFF==1 则 1
+-- 否则 0 (BizHawk Lua 无扫描行粒度; $1FFF 翻转真值见 W_A01FFF/R_A01FFF 事件)
+local function sample_row(phase)
+    if g_done then return emu.framecount() end
+    local f = emu.framecount()
+    local v50e = peekb(0xFFF50E, MAIN) or 0
+    local v512 = r16be(0xFFF512, MAIN) or 0
+    local v510 = r16be(0xFFF510, MAIN) or 0
+    local ready = r16be(0x1F2A, Z80) or 0
+    local z2c  = peekb(0x1F2C, Z80) or 0
+    local z2e  = peekb(0x1F2E, Z80) or 0
+    local z30  = peekb(0x1F30, Z80) or 0
+    local z1fe = peekb(0x1FFE, Z80) or 0
+    local z1fb = peekb(0x1FFB, Z80) or 0
+    local z1fc = peekb(0x1FFC, Z80) or 0
+    local z1fd = peekb(0x1FFD, Z80) or 0
+    local zfff = peekb(0x1FFF, Z80)
+    local fff1 = (zfff == 1) and 1 or 0
+    local ymst = peekb(0x4000, ZBUS) -- GEN 下 ZBUS 未解析(nil) → peekb 返回 nil → "-"
+    local banks = (bank_cur == nil) and "-" or string.format("%02X", bank_cur)
+    local line = string.format(
+        "%d,%s,%02X,%04X,%04X,%04X,%02X,%02X,%02X,%02X,%02X,%02X,%02X,%d,%d,%d,%s,%s\n",
+        f, phase, v50e, v512, v510, ready, z2c, z2e, z30, z1fe, z1fb, z1fc, z1fd,
+        fff1, n_ym_w, n_ym_timer,
+        ymst and string.format("%02X", ymst) or "-",
+        banks)
+    pcall(FRAMES.write, FRAMES, line)
+    return f
+end
+
+-- Q15: Z80 RAM 快照 (8KB)
+local function z80_dump(f)
+    local z = string.format("%04d", f)
+    local path = OUTDIR .. "/md_diag_v9_z80_f" .. z .. ".bin"
+    local ok = pcall(function()
+        local fh = io.open(path, "wb")
+        if not fh then return end
+        local parts = {}
+        for i = 0, 0x1FFF do
+            parts[#parts + 1] = string.char(peekb(i, Z80) or 0)
+        end
+        fh:write(table.concat(parts))
+        fh:close()
+    end)
+    console.log(ok and ("[快照] z80 dump f" .. z) or ("[!] z80 dump 失败 f" .. z))
+end
+
+-- 帧界采样 (VS)
+local vs_guid = nil
+do
+    local ok, guid = pcall(event.onframestart, function()
+        if g_done then return end
+        local ok2, err = pcall(function()
+            local f = emu.framecount()
+            if f > STOP_FRAME then return end
+            sample_row("VS")
+        end)
+        if not ok2 then
+            if not g_done then
+                g_done = true
+                console.log("[!] VS 采样异常, 已停用事件: " .. tostring(err))
+            end
+        end
+    end, "md_v9_vs")
+    if ok then vs_guid = guid end
+end
+
+-- ------------------------------- 主循环 ------------------------------------
+while true do
+    local f = emu.framecount()
+
+    -- VE = 主循环顶 (上一帧 frameadvance 返回后) 采样
+    local fr = sample_row("VE")
+
+    flush_events()
+
+    if f % REG_EVERY == 0 then
+        EV:write(string.format("%d,REGS,-,-,m68k=%s,-\n", f, hx6(regval(R68_PC))))
+    end
+
+    if Z80_SNAP_FRAMES[f] then z80_dump(f) end
+
+    if f % 600 == 0 then
+        console.log(string.format(
+            "f=%d ready=%04X 512=%04X 510=%04X ffd=%02X fff=%02X | poll=%d clear=%d W:FFB=%d FFC=%d FFD=%d FFE=%d FFF=%d R:FFB=%d FFC=%d FFD=%d FFE=%d FFF=%d | ym68k=%d timer=%d bank=%s ev=%d",
+            fr, r16be(0x1F2A, Z80) or 0, r16be(0xFFF512, MAIN) or 0, r16be(0xFFF510, MAIN) or 0,
+            peekb(0x1FFD, Z80) or 0, peekb(0x1FFF, Z80) or 0,
+            cnt_r_f2a[1], n_w_a01f2a,
+            cnt_w_ffb[1], cnt_w_ffc[1], cnt_w_ffd[1], cnt_w_ffe[1], cnt_w_fff[1],
+            cnt_r_ffb[1], cnt_r_ffc[1], cnt_r_ffd[1], cnt_r_ffe[1], cnt_r_fff[1],
+            n_ym_w, n_ym_timer,
+            bank_cur == nil and "-" or string.format("%02X", bank_cur),
+            stat.logged))
+    end
+
+    FRAMES:flush(); EV:flush()
+
+    if f >= STOP_FRAME then
+        g_done = true
+        if vs_guid then pcall(event.unregisterbyid, vs_guid) end
+        for _, g in ipairs(hook_guids) do pcall(event.unregisterbyid, g) end
+
+        flush_events()
+        pcall(FRAMES.flush, FRAMES); pcall(EV.flush, EV)
+
+        console.log("==================================================")
+        console.log("[完成] 跑满 f=0.." .. STOP_FRAME .. " (每帧 VS+VE 两行), 输出目录: " .. OUTDIR)
+        console.log("  - " .. FRAMES_PATH)
+        console.log("  - " .. EVENTS_PATH)
+        console.log("  - md_diag_v9_z80_f*.bin (见配置 Z80_SNAP_FRAMES)")
+        console.log(string.format("[统计] 事件 总=%d 记录=%d 钩子 成功=%d 失败=%d",
+            stat.total, stat.logged, HOOK_OK, HOOK_FAIL))
+        console.log(string.format(
+            "[计数] poll(R_A01F2A)=%d clear(W_A01F2A)=%d | W:FFB=%d FFC=%d FFD=%d FFE=%d FFF=%d | R:FFB=%d FFC=%d FFD=%d FFE=%d FFF=%d | ym68k=%d ym24_27=%d bank68k=%d",
+            cnt_r_f2a[1], n_w_a01f2a,
+            cnt_w_ffb[1], cnt_w_ffc[1], cnt_w_ffd[1], cnt_w_ffe[1], cnt_w_fff[1],
+            cnt_r_ffb[1], cnt_r_ffc[1], cnt_r_ffd[1], cnt_r_ffe[1], cnt_r_fff[1],
+            n_ym_w, n_ym_timer, n_bank_68))
+        console.log("[下一步] 把输出目录里全部 md_diag_v9_* 文件打包发回给 AI (先删掉旧 v8 遗留文件)")
+        FRAMES:close(); EV:close()
+        return
+    end
+
+    emu.frameadvance()
+end

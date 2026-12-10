@@ -78,11 +78,26 @@ pub struct Z80TraceEvent {
     pub kind: Z80TraceKind,
     pub pc: u16,
     pub cycles: u32,
+    /// P11：寄存器快照（指令执行后；仅诊断用，探针过滤）。
+    pub regs: Option<Z80RegSnapshot>,
+}
+
+/// P11：指令级寄存器快照（HL/DE/BC/IY/IX/SP/主 AF）。
+#[derive(Debug, Clone, Copy)]
+pub struct Z80RegSnapshot {
+    pub hl: u16,
+    pub de: u16,
+    pub bc: u16,
+    pub iy: u16,
+    pub ix: u16,
+    pub sp: u16,
+    pub af: u16,
 }
 
 pub struct Z80 {
     pub ram: Vec<u8>,
-    pub bank: u8,
+    /// Z80 bank 寄存器（9-bit，ADR-0034 串行移位协议）。
+    pub bank: u16,
     pub busreq: bool,
     /// ADR-0031（P8-c）：延迟授予的 busreq 断言挂起标志。断言在
     /// 下一次 Z80 执行机会（run_upto burst ≥1 条指令边界）后经
@@ -117,6 +132,14 @@ pub struct Z80 {
     /// 捕获：Z80 侧 pc=写者 PC；68k 侧经 bus 镜像写入时 pc=Z80 当前 PC）。
     /// 硬复位不清理（宿主侧挂钩，非仿真状态）。
     pub ram_write_watch: Option<Box<dyn FnMut(u16, u8, u16)>>,
+    /// P11 观测插桩：banked 区读监视（addr ≥ $4000 的 rd_mem，含 YM 口、
+    /// banked ROM 窗口与未映射 0xFF 回退）。回调参数 (addr, value, pc,
+    /// bank, rom_off)；rom_off = bank<<15+(addr-$8000)（仅 $8000-$FFFF
+    /// 有效，其余为 u32::MAX）。默认 None，零行为变化。
+    pub banked_read_watch: Option<Box<dyn FnMut(u16, u8, u16, u16, u32)>>,
+    /// P11 观测插桩：$0800-$0FFF 区间写监视（音乐暂存/缓冲区）。
+    /// 回调参数 (addr, val, 当前 pc)。默认 None，零行为变化。
+    pub low_write_watch: Option<Box<dyn FnMut(u16, u8, u16)>>,
 }
 
 impl Default for Z80 {
@@ -153,6 +176,8 @@ impl Z80 {
             instr_count: 0,
             unknown_ops: 0,
             ram_write_watch: None,
+            banked_read_watch: None,
+            low_write_watch: None,
         }
     }
 
@@ -311,8 +336,23 @@ impl Z80 {
 
     // ---------- 核心内部内存解析（RAM/bank/ROM 窗口内部处理；外部设备经 bus） ----------
 
-    /// 读 64K 空间。
+    /// 读 64K 空间（P11：外壳 + banked 区观测）。
     fn rd_mem(&mut self, bus: &mut impl Z80Bus, addr: u16) -> u8 {
+        let v = self.rd_mem_inner(bus, addr);
+        if addr >= 0x4000 {
+            if let Some(f) = self.banked_read_watch.as_mut() {
+                let off = if (0x8000..=0xFFFF).contains(&(addr as usize)) {
+                    (self.bank as u32) << 15 | ((addr as u32) & 0x7FFF)
+                } else {
+                    u32::MAX
+                };
+                f(addr, v, self.pc, self.bank, off);
+            }
+        }
+        v
+    }
+
+    fn rd_mem_inner(&mut self, bus: &mut impl Z80Bus, addr: u16) -> u8 {
         let a = addr as usize;
         if a < 0x2000 {
             self.ram[a]
@@ -340,12 +380,19 @@ impl Z80 {
                 f(addr, val, self.pc);
             }
         }
+        if (0x0800..0x1000).contains(&a) {
+            if let Some(f) = self.low_write_watch.as_mut() {
+                f(addr, val, self.pc);
+            }
+        }
         if a < 0x1FFF {
             self.ram[a] = val;
         } else if a == 0x1FFF {
             // bank 寄存器（同时写 RAM 字节；读 $1FFF 返回 RAM 字节，ADR-0016）
+            // 【ADR-0034 注】本 ROM 仅引导期写 $1FFF=0（bank 已为 0），
+            // 无行为差异；GPGX 侧 $1FFF 是否真有 bank 副作用待源码复核。
             self.ram[0x1FFF] = val;
-            self.bank = val;
+            self.bank = val as u16;
         } else if a < 0x4000 {
             self.ram[a & 0x1FFF] = val;
         } else if a == 0x4000 {
@@ -357,8 +404,14 @@ impl Z80 {
         } else if a == 0x4003 {
             bus.ym_write(1, self.ym_latch[1], val);
         } else if (0x6000..0x7F11).contains(&a) {
-            // bank 寄存器第二址（ADR-0016）
-            self.bank = val;
+            // 【ADR-0034】Sega 9-bit 串行 bank 寄存器：每次写 $6000 将
+            // 写入数据 bit0 移入 9-bit 移位寄存器最高位（右移）。9 次写
+            // 后首写的 bit 落到 bit0（MSB-first 协议）。
+            // 实测依据：驱动分发循环写序列 [01,04,02,01,80,40,20,10,08]
+            //（$1FE9=$80 RLCA + $1FE8=$04 RRCA×8）→ bank=9，与 GPGX
+            // 拷贝源 $833C → ROM[0x4833C] 音乐数据位置吻合（P11）。
+            // 旧实现 bank=val（最后一次写重接）→ bank=8，读数全偏。
+            self.bank = ((self.bank >> 1) | (((val & 1) as u16) << 8)) & 0x1FF;
         } else if (0x7F11..=0x7F1F).contains(&a) {
             bus.psg_write(val);
         }
@@ -385,16 +438,31 @@ impl Z80 {
             }
             let pc0 = self.pc;
             let c = self.step(bus);
+            let snap = self.reg_snapshot();
             if let Some(t) = &mut self.trace {
                 t(&Z80TraceEvent {
                     kind: Z80TraceKind::Exec,
                     pc: pc0,
                     cycles: c,
+                    regs: Some(snap),
                 });
             }
             left = left.saturating_sub(c);
         }
         cycles
+    }
+
+    /// P11：寄存器快照（诊断）。
+    fn reg_snapshot(&self) -> Z80RegSnapshot {
+        Z80RegSnapshot {
+            hl: (self.r_main[4] as u16) << 8 | self.r_main[5] as u16,
+            de: (self.r_main[2] as u16) << 8 | self.r_main[3] as u16,
+            bc: (self.r_main[0] as u16) << 8 | self.r_main[1] as u16,
+            iy: self.iy,
+            ix: self.ix,
+            sp: self.sp,
+            af: (self.r_main[7] as u16) << 8 | self.f as u16,
+        }
     }
 
     /// 交织执行入口（ADR-0019）：至多消费 `budget` 周期，返回实际消耗。
@@ -423,11 +491,13 @@ impl Z80 {
             }
             let pc0 = self.pc;
             let c = self.step(bus);
+            let snap = self.reg_snapshot();
             if let Some(t) = &mut self.trace {
                 t(&Z80TraceEvent {
                     kind: Z80TraceKind::Exec,
                     pc: pc0,
                     cycles: c,
+                    regs: Some(snap),
                 });
             }
             if c > left {
@@ -441,11 +511,13 @@ impl Z80 {
     }
 
     fn accept_int(&mut self, bus: &mut impl Z80Bus) {
+        let snap = self.reg_snapshot();
         if let Some(t) = &mut self.trace {
             t(&Z80TraceEvent {
                 kind: Z80TraceKind::IntAccept,
                 pc: self.pc,
                 cycles: 13,
+                regs: Some(snap),
             });
         }
         self.halted = false;
@@ -503,7 +575,11 @@ impl Z80 {
     }
 
     /// 取寄存器或 (HL)/(IX+d)/(IY+d)。prefix: 0=HL, 0xDD=IX, 0xFD=IY。
-    /// DD/FD 上下文中 H/L 槽映射 IXH/IXL/IYH/IYL。返回 (值, 额外周期)。
+    /// 【ADR-0034】DD/FD 页 H/L 槽（0x66/0x6E 等源/目标）映射到主寄存器
+    /// H/L（GPGX 观测行为：FD 6E 00 / FD 66 01 装载主 L/H → HL=[$8000]
+    /// = 指针 $803C，与 GPGX 首拷贝源 ROM[0x483C] 吻合；引擎旧实现映射
+    /// IYL/IYH（真机未文档化行为）→ IY 自间接 → 拷贝源全偏）。真机差异
+    /// 列为待办（见 handoff 遗留）。返回 (值, 额外周期)。
     fn get_op(&mut self, bus: &mut impl Z80Bus, idx: usize, prefix: u8) -> (u8, u32) {
         match (idx, prefix) {
             (RM, 0) => (self.rd_mem(bus, self.hl()), 3),
@@ -512,10 +588,6 @@ impl Z80 {
                 let base = if p == 0xDD { self.ix } else { self.iy };
                 (self.rd_mem(bus, base.wrapping_add(d as u16)), 11)
             }
-            (RH, 0xDD) => ((self.ix >> 8) as u8, 0),
-            (RL, 0xDD) => (self.ix as u8, 0),
-            (RH, 0xFD) => ((self.iy >> 8) as u8, 0),
-            (RL, 0xFD) => (self.iy as u8, 0),
             _ => (self.r_main[idx], 0),
         }
     }
@@ -531,22 +603,6 @@ impl Z80 {
                 let base = if p == 0xDD { self.ix } else { self.iy };
                 self.wr_mem(bus, base.wrapping_add(d as u16), v);
                 11
-            }
-            (RH, 0xDD) => {
-                self.ix = (self.ix & 0x00FF) | ((v as u16) << 8);
-                0
-            }
-            (RL, 0xDD) => {
-                self.ix = (self.ix & 0xFF00) | v as u16;
-                0
-            }
-            (RH, 0xFD) => {
-                self.iy = (self.iy & 0x00FF) | ((v as u16) << 8);
-                0
-            }
-            (RL, 0xFD) => {
-                self.iy = (self.iy & 0xFF00) | v as u16;
-                0
             }
             _ => {
                 self.r_main[idx] = v;
@@ -1745,15 +1801,23 @@ mod tests {
         assert_eq!(z.r_main[RA], 0x5A);
     }
 
-    /// $6000 bank 寄存器第二址。
+    /// $6000 bank 寄存器串行协议（ADR-0034：9-bit 右移，bit0 移入最高位）。
+    /// 序列取自驱动分发循环实测：$1FE9=$80 RLCA + $1FE8=$04 RRCA×8。
     #[test]
     fn test_bank_via_6000() {
         let mut bus = TestBus::new(vec![0; 0x20000]);
         let mut z = Z80::new();
-        let prog = [0x3E, 0x03, 0x32, 0x00, 0x60, 0x76]; // LD A,3; LD ($6000),A
+        // LD A,n; LD ($6000),A ×9（序列 [01,04,02,01,80,40,20,10,08]）
+        let seq = [0x01u8, 0x04, 0x02, 0x01, 0x80, 0x40, 0x20, 0x10, 0x08];
+        let mut prog = vec![];
+        for v in seq {
+            prog.extend_from_slice(&[0x3E, v, 0x32, 0x00, 0x60]);
+        }
+        prog.push(0x76);
         load(&mut z, &prog);
-        z.run(100, &mut bus);
-        assert_eq!(z.bank, 3);
+        z.run(2000, &mut bus);
+        // 9 次右移：bit0 序列 1,0,0,1,0,0,0,0,0 → bank = 0b000001001 = 9
+        assert_eq!(z.bank, 9, "串行协议：9 次写后 bank=9（GPGX 实测对齐）");
     }
 
     /// YM2612 内存映射写协议（$4000 锁存 → $4001 数据）。

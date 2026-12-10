@@ -114,7 +114,7 @@ pub fn capture(
 
     let mut hz = Fnv64::new();
     hz.update(&z80.ram);
-    hz.update(&[z80.bank]);
+    hz.update(&z80.bank.to_be_bytes()); // ADR-0034：bank 扩为 9-bit u16
     // v2：全寄存器（主/影 + F + 指针/栈/中断态）
     let mut hzr = Fnv64::new();
     for v in z80.r_main.iter().chain(z80.r_alt.iter()) {
