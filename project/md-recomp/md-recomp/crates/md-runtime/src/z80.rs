@@ -140,6 +140,15 @@ pub struct Z80 {
     /// P11 观测插桩：$0800-$0FFF 区间写监视（音乐暂存/缓冲区）。
     /// 回调参数 (addr, val, 当前 pc)。默认 None，零行为变化。
     pub low_write_watch: Option<Box<dyn FnMut(u16, u8, u16)>>,
+    /// P12 观测插桩：Z80 执行侧（wr_mem 路径）$1F00-$1FFF 写监视。
+    /// 与 ram_write_watch 的区别：ram_write_watch 同时覆盖 68k 经
+    /// $A0xxxx 镜像写入（write8 路径），本钩子只捕获 Z80 指令写。
+    /// 回调参数 (addr, val, 当前 pc)。默认 None，零行为变化。
+    pub exec_write_watch: Option<Box<dyn FnMut(u16, u8, u16)>>,
+    /// P12 观测插桩：68k 侧经 $A0xxxx 镜像写入 $1F00-$1FFF 的监视
+    /// （z80::write8 路径）。回调参数 (addr, val, Z80 当前 pc——仅供
+    /// 参考，68k PC 需由宿主另行记录)。默认 None，零行为变化。
+    pub write8_watch: Option<Box<dyn FnMut(u16, u8, u16)>>,
 }
 
 impl Default for Z80 {
@@ -178,6 +187,8 @@ impl Z80 {
             ram_write_watch: None,
             banked_read_watch: None,
             low_write_watch: None,
+            exec_write_watch: None,
+            write8_watch: None,
         }
     }
 
@@ -237,6 +248,9 @@ impl Z80 {
             // P10 观测插桩：与 wr_mem 同口径的写监视（68k 侧镜像写入）。
             if a >= 0x1F00 {
                 if let Some(f) = self.ram_write_watch.as_mut() {
+                    f(a as u16, val, self.pc);
+                }
+                if let Some(f) = self.write8_watch.as_mut() {
                     f(a as u16, val, self.pc);
                 }
             }
@@ -377,6 +391,9 @@ impl Z80 {
         let a = addr as usize;
         if a >= 0x1F00 && a <= 0x1FFF {
             if let Some(f) = self.ram_write_watch.as_mut() {
+                f(addr, val, self.pc);
+            }
+            if let Some(f) = self.exec_write_watch.as_mut() {
                 f(addr, val, self.pc);
             }
         }

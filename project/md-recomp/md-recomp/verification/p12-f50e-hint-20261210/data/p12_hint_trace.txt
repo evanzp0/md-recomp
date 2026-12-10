@@ -1,0 +1,665 @@
+warning: variable does not need to be mutable
+   --> crates/md-runtime/src/system.rs:349:17
+    |
+349 |             let mut no_watch_r: Option<Box<dyn FnMut(u32, u8)>> = None;
+    |                 ----^^^^^^^^^^
+    |                 |
+    |                 help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> crates/md-runtime/src/system.rs:350:17
+    |
+350 |             let mut no_watch_w: Option<Box<dyn FnMut(u32, u8)>> = None;
+    |                 ----^^^^^^^^^^
+    |                 |
+    |                 help: remove this `mut`
+
+warning: unused variable: `op_pc_cell`
+   --> crates/md-runtime/src/system.rs:336:13
+    |
+336 |         let op_pc_cell = std::cell::Cell::new(0u32);
+    |             ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_op_pc_cell`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `no_watch_r`
+   --> crates/md-runtime/src/system.rs:349:17
+    |
+349 |             let mut no_watch_r: Option<Box<dyn FnMut(u32, u8)>> = None;
+    |                 ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_no_watch_r`
+
+warning: unused variable: `no_watch_w`
+   --> crates/md-runtime/src/system.rs:350:17
+    |
+350 |             let mut no_watch_w: Option<Box<dyn FnMut(u32, u8)>> = None;
+    |                 ^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_no_watch_w`
+
+warning: field `low_ram` is never read
+   --> crates/md-runtime/src/system.rs:506:5
+    |
+499 | struct BusParts<'a> {
+    |        -------- field in this struct
+...
+506 |     low_ram: &'a mut Vec<u8>,
+    |     ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+REG10 f=2 l=83 val=0x00
+REG10 f=3 l=225 val=0x00
+REG10 f=4 l=225 val=0x00
+REG10 f=5 l=225 val=0x00
+REG10 f=6 l=225 val=0x00
+REG10 f=7 l=225 val=0x00
+REG10 f=8 l=225 val=0x00
+REG10 f=9 l=225 val=0x00
+REG10 f=10 l=225 val=0x00
+REG10 f=11 l=225 val=0x00
+REG10 f=12 l=225 val=0x00
+REG10 f=13 l=225 val=0x00
+REG10 f=14 l=225 val=0x00
+REG10 f=15 l=225 val=0x00
+REG10 f=16 l=225 val=0x00
+REG10 f=17 l=225 val=0x00
+REG10 f=18 l=225 val=0x00
+REG10 f=19 l=225 val=0x00
+REG10 f=20 l=225 val=0x00
+REG10 f=21 l=225 val=0x00
+REG10 f=22 l=225 val=0x00
+REG10 f=23 l=225 val=0x00
+REG10 f=24 l=225 val=0x00
+REG10 f=318 l=225 val=0x00
+REG10 f=319 l=225 val=0x00
+REG10 f=320 l=225 val=0x00
+REG10 f=321 l=225 val=0x00
+REG10 f=322 l=225 val=0x00
+REG10 f=323 l=225 val=0x00
+REG10 f=324 l=225 val=0x00
+REG10 f=325 l=225 val=0x00
+REG10 f=326 l=225 val=0x00
+REG10 f=327 l=225 val=0x00
+REG10 f=328 l=225 val=0x00
+REG10 f=329 l=225 val=0x00
+REG10 f=330 l=225 val=0x00
+REG10 f=331 l=225 val=0x00
+REG10 f=332 l=225 val=0x00
+REG10 f=333 l=225 val=0x00
+REG10 f=334 l=225 val=0x00
+REG10 f=335 l=225 val=0x00
+REG10 f=336 l=225 val=0x00
+REG10 f=337 l=225 val=0x00
+REG10 f=338 l=225 val=0x00
+REG10 f=339 l=225 val=0x00
+REG10 f=340 l=225 val=0x00
+REG10 f=341 l=225 val=0x00
+REG10 f=342 l=225 val=0x00
+REG10 f=343 l=225 val=0x00
+REG10 f=344 l=225 val=0x00
+REG10 f=345 l=225 val=0x00
+REG10 f=346 l=225 val=0x00
+REG10 f=347 l=225 val=0x00
+REG10 f=348 l=225 val=0x00
+REG10 f=349 l=225 val=0x00
+REG10 f=350 l=225 val=0x00
+REG10 f=351 l=225 val=0x00
+REG10 f=352 l=225 val=0x00
+REG10 f=353 l=225 val=0x00
+REG10 f=354 l=225 val=0x00
+REG10 f=355 l=225 val=0x00
+REG10 f=356 l=225 val=0x00
+REG10 f=357 l=225 val=0x00
+REG10 f=358 l=225 val=0x00
+REG10 f=359 l=225 val=0x00
+REG10 f=360 l=225 val=0x00
+REG10 f=361 l=225 val=0x00
+REG10 f=362 l=225 val=0x00
+REG10 f=363 l=225 val=0x00
+REG10 f=364 l=225 val=0x00
+REG10 f=365 l=225 val=0x00
+REG10 f=366 l=225 val=0x00
+REG10 f=367 l=225 val=0x00
+REG10 f=368 l=225 val=0x00
+REG10 f=369 l=225 val=0x00
+REG10 f=370 l=225 val=0x00
+REG10 f=371 l=225 val=0x00
+REG10 f=372 l=225 val=0x00
+REG10 f=373 l=225 val=0x00
+REG10 f=374 l=225 val=0x00
+REG10 f=375 l=225 val=0x00
+REG10 f=376 l=225 val=0x00
+REG10 f=377 l=225 val=0x00
+REG10 f=378 l=225 val=0x00
+REG10 f=379 l=225 val=0x00
+REG10 f=380 l=225 val=0x00
+REG10 f=381 l=225 val=0x00
+REG10 f=382 l=225 val=0x00
+REG10 f=383 l=225 val=0x00
+REG10 f=384 l=225 val=0x00
+REG10 f=385 l=225 val=0x00
+REG10 f=386 l=225 val=0x00
+REG10 f=387 l=225 val=0x00
+REG10 f=388 l=225 val=0x00
+REG10 f=389 l=225 val=0x00
+REG10 f=390 l=225 val=0x00
+REG10 f=391 l=225 val=0x00
+REG10 f=392 l=225 val=0x00
+REG10 f=393 l=225 val=0x00
+REG10 f=394 l=225 val=0x00
+REG10 f=395 l=225 val=0x00
+REG10 f=396 l=225 val=0x00
+REG10 f=397 l=225 val=0x00
+REG10 f=398 l=225 val=0x00
+REG10 f=399 l=225 val=0x00
+REG10 f=400 l=225 val=0x00
+REG10 f=401 l=225 val=0x00
+REG10 f=402 l=225 val=0x00
+REG10 f=403 l=225 val=0x00
+REG10 f=404 l=225 val=0x00
+REG10 f=405 l=225 val=0x00
+REG10 f=406 l=225 val=0x00
+REG10 f=407 l=225 val=0x00
+REG10 f=408 l=225 val=0x00
+REG10 f=409 l=225 val=0x00
+REG10 f=410 l=225 val=0x00
+REG10 f=411 l=225 val=0x00
+REG10 f=412 l=225 val=0x00
+REG10 f=413 l=225 val=0x00
+REG10 f=414 l=225 val=0x00
+REG10 f=415 l=225 val=0x00
+REG10 f=416 l=225 val=0x00
+REG10 f=417 l=225 val=0x00
+REG10 f=418 l=225 val=0x00
+REG10 f=419 l=225 val=0x00
+REG10 f=420 l=225 val=0x00
+REG10 f=421 l=225 val=0x00
+REG10 f=422 l=225 val=0x00
+REG10 f=423 l=225 val=0x00
+REG10 f=424 l=225 val=0x00
+REG10 f=425 l=225 val=0x00
+REG10 f=426 l=225 val=0x00
+REG10 f=427 l=225 val=0x00
+REG10 f=428 l=225 val=0x00
+REG10 f=429 l=225 val=0x00
+REG10 f=430 l=225 val=0x00
+REG10 f=431 l=225 val=0x00
+REG10 f=432 l=225 val=0x00
+REG10 f=433 l=225 val=0x00
+REG10 f=434 l=225 val=0x00
+REG10 f=435 l=225 val=0x00
+REG10 f=436 l=225 val=0x00
+REG10 f=437 l=225 val=0x00
+REG10 f=438 l=225 val=0x00
+REG10 f=439 l=225 val=0x00
+REG10 f=440 l=225 val=0x00
+REG10 f=441 l=225 val=0x00
+REG10 f=442 l=225 val=0x00
+REG10 f=443 l=225 val=0x00
+REG10 f=444 l=225 val=0x00
+REG10 f=445 l=225 val=0x00
+REG10 f=446 l=225 val=0x00
+REG10 f=447 l=225 val=0x00
+REG10 f=448 l=225 val=0x00
+REG10 f=449 l=225 val=0x00
+REG10 f=450 l=225 val=0x00
+REG10 f=451 l=225 val=0x00
+REG10 f=452 l=225 val=0x00
+REG10 f=453 l=225 val=0x00
+REG10 f=454 l=225 val=0x00
+REG10 f=455 l=225 val=0x00
+REG10 f=456 l=225 val=0x00
+REG10 f=457 l=225 val=0x00
+REG10 f=458 l=225 val=0x00
+REG10 f=459 l=225 val=0x00
+REG10 f=460 l=225 val=0x00
+REG10 f=461 l=225 val=0x00
+REG10 f=462 l=225 val=0x00
+REG10 f=463 l=225 val=0x00
+REG10 f=464 l=225 val=0x00
+REG10 f=465 l=225 val=0x00
+REG10 f=466 l=225 val=0x00
+REG10 f=467 l=225 val=0x00
+REG10 f=468 l=225 val=0x00
+REG10 f=469 l=225 val=0x00
+REG10 f=470 l=225 val=0x00
+REG10 f=471 l=225 val=0x00
+REG10 f=472 l=225 val=0x00
+REG10 f=473 l=225 val=0x00
+REG10 f=474 l=225 val=0x00
+REG10 f=475 l=225 val=0x00
+REG10 f=476 l=225 val=0x00
+REG10 f=477 l=225 val=0x00
+REG10 f=478 l=225 val=0x00
+REG10 f=479 l=225 val=0x00
+REG10 f=480 l=225 val=0x00
+REG10 f=481 l=225 val=0x00
+REG10 f=482 l=225 val=0x00
+REG10 f=483 l=225 val=0x00
+REG10 f=484 l=225 val=0x00
+REG10 f=485 l=225 val=0x00
+REG10 f=486 l=225 val=0x00
+REG10 f=487 l=225 val=0x00
+REG10 f=488 l=225 val=0x00
+REG10 f=489 l=225 val=0x00
+REG10 f=490 l=225 val=0x00
+REG10 f=491 l=225 val=0x00
+REG10 f=492 l=225 val=0x00
+REG10 f=493 l=225 val=0x00
+REG10 f=494 l=225 val=0x00
+REG10 f=495 l=225 val=0x00
+REG10 f=496 l=225 val=0x00
+REG10 f=497 l=225 val=0x00
+REG10 f=498 l=225 val=0x00
+REG10 f=499 l=225 val=0x00
+REG10 f=500 l=225 val=0x00
+REG10 f=501 l=225 val=0x00
+REG10 f=502 l=225 val=0x00
+REG10 f=503 l=225 val=0x00
+REG10 f=504 l=225 val=0x00
+REG10 f=505 l=225 val=0x00
+REG10 f=506 l=225 val=0x00
+REG10 f=507 l=225 val=0x00
+REG10 f=508 l=225 val=0x00
+REG10 f=509 l=225 val=0x00
+REG10 f=510 l=225 val=0x00
+REG10 f=511 l=225 val=0x00
+REG10 f=512 l=225 val=0x00
+REG10 f=513 l=225 val=0x00
+REG10 f=514 l=225 val=0x00
+REG10 f=515 l=225 val=0x00
+REG10 f=516 l=225 val=0x00
+REG10 f=517 l=225 val=0x00
+REG10 f=518 l=225 val=0x00
+REG10 f=519 l=225 val=0x00
+REG10 f=520 l=225 val=0x00
+REG10 f=521 l=225 val=0x00
+REG10 f=522 l=225 val=0x00
+REG10 f=523 l=225 val=0x00
+REG10 f=524 l=225 val=0x00
+REG10 f=525 l=225 val=0x00
+REG10 f=526 l=225 val=0x00
+REG10 f=527 l=225 val=0x00
+REG10 f=528 l=225 val=0x00
+REG10 f=529 l=225 val=0x00
+REG10 f=530 l=225 val=0x00
+REG10 f=531 l=225 val=0x00
+REG10 f=532 l=225 val=0x00
+REG10 f=533 l=225 val=0x00
+REG10 f=534 l=225 val=0x00
+REG10 f=535 l=225 val=0x00
+REG10 f=536 l=225 val=0x00
+REG10 f=537 l=225 val=0x00
+REG10 f=538 l=225 val=0x00
+REG10 f=539 l=225 val=0x00
+REG10 f=540 l=225 val=0x00
+REG10 f=541 l=225 val=0x00
+REG10 f=542 l=225 val=0x00
+REG10 f=543 l=225 val=0x00
+REG10 f=544 l=225 val=0x00
+REG10 f=545 l=225 val=0x00
+REG10 f=546 l=225 val=0x00
+REG10 f=547 l=225 val=0x00
+REG10 f=548 l=225 val=0x00
+REG10 f=549 l=225 val=0x00
+REG10 f=550 l=225 val=0x00
+REG10 f=551 l=225 val=0x00
+REG10 f=552 l=225 val=0x00
+REG10 f=553 l=225 val=0x00
+REG10 f=554 l=225 val=0x00
+REG10 f=555 l=225 val=0x00
+REG10 f=556 l=225 val=0x00
+REG10 f=557 l=225 val=0x00
+REG10 f=558 l=225 val=0x00
+REG10 f=559 l=225 val=0x00
+REG10 f=560 l=225 val=0x00
+REG10 f=561 l=225 val=0x00
+REG10 f=562 l=225 val=0x00
+REG10 f=563 l=225 val=0x00
+REG10 f=564 l=225 val=0x00
+REG10 f=565 l=225 val=0x00
+REG10 f=566 l=225 val=0x00
+REG10 f=567 l=225 val=0x00
+REG10 f=568 l=225 val=0x00
+REG10 f=569 l=225 val=0x00
+REG10 f=570 l=225 val=0x00
+REG10 f=571 l=225 val=0x00
+REG10 f=572 l=225 val=0x00
+REG10 f=573 l=225 val=0x00
+REG10 f=574 l=225 val=0x00
+REG10 f=575 l=225 val=0x00
+REG10 f=576 l=225 val=0x00
+REG10 f=577 l=225 val=0x00
+REG10 f=578 l=225 val=0x00
+REG10 f=579 l=225 val=0x00
+REG10 f=580 l=225 val=0x00
+REG10 f=581 l=225 val=0x00
+REG10 f=582 l=225 val=0x00
+REG10 f=583 l=225 val=0x00
+REG10 f=584 l=225 val=0x00
+REG10 f=585 l=225 val=0x00
+REG10 f=586 l=225 val=0x00
+REG10 f=587 l=225 val=0x00
+REG10 f=588 l=225 val=0x00
+REG10 f=589 l=225 val=0x00
+REG10 f=590 l=225 val=0x00
+REG10 f=591 l=225 val=0x00
+REG10 f=592 l=225 val=0x00
+REG10 f=593 l=225 val=0x00
+REG10 f=594 l=225 val=0x00
+REG10 f=595 l=225 val=0x00
+REG10 f=596 l=225 val=0x00
+REG10 f=597 l=225 val=0x00
+REG10 f=598 l=225 val=0x00
+REG10 f=599 l=225 val=0x00
+REG10 f=600 l=225 val=0x00
+REG10 f=601 l=225 val=0x00
+REG10 f=602 l=225 val=0x00
+REG10 f=603 l=225 val=0x00
+REG10 f=604 l=225 val=0x00
+REG10 f=605 l=225 val=0x00
+REG10 f=606 l=225 val=0x00
+REG10 f=607 l=225 val=0x00
+REG10 f=608 l=225 val=0x00
+REG10 f=609 l=225 val=0x00
+REG10 f=610 l=225 val=0x00
+REG10 f=611 l=225 val=0x00
+REG10 f=612 l=225 val=0x00
+REG10 f=613 l=225 val=0x00
+REG10 f=614 l=225 val=0x00
+REG10 f=615 l=225 val=0x00
+REG10 f=616 l=225 val=0x00
+REG10 f=617 l=225 val=0x00
+REG10 f=618 l=225 val=0x00
+REG10 f=619 l=225 val=0x00
+REG10 f=620 l=225 val=0x00
+REG10 f=621 l=225 val=0x00
+REG10 f=622 l=225 val=0x00
+REG10 f=623 l=225 val=0x00
+REG10 f=624 l=225 val=0x00
+REG10 f=625 l=225 val=0x00
+REG10 f=626 l=225 val=0x00
+REG10 f=627 l=225 val=0x00
+REG10 f=628 l=225 val=0x00
+REG10 f=629 l=225 val=0x00
+REG10 f=630 l=225 val=0x00
+REG10 f=631 l=225 val=0x00
+REG10 f=632 l=225 val=0x00
+REG10 f=633 l=225 val=0x00
+REG10 f=634 l=225 val=0x00
+REG10 f=635 l=225 val=0x00
+REG10 f=636 l=225 val=0x00
+REG10 f=637 l=225 val=0x00
+REG10 f=638 l=225 val=0x00
+REG10 f=639 l=225 val=0x00
+REG10 f=640 l=225 val=0x00
+REG10 f=641 l=225 val=0x00
+REG10 f=642 l=225 val=0x00
+REG10 f=643 l=225 val=0x00
+REG10 f=644 l=225 val=0x00
+REG10 f=645 l=225 val=0x00
+REG10 f=646 l=225 val=0x00
+REG10 f=647 l=225 val=0x00
+REG10 f=648 l=225 val=0x00
+REG10 f=649 l=225 val=0x00
+REG10 f=650 l=225 val=0x00
+REG10 f=651 l=225 val=0x00
+REG10 f=652 l=225 val=0x00
+REG10 f=653 l=225 val=0x00
+REG10 f=654 l=225 val=0x00
+REG10 f=655 l=225 val=0x00
+REG10 f=656 l=225 val=0x00
+REG10 f=657 l=225 val=0x00
+REG10 f=658 l=225 val=0x00
+REG10 f=659 l=225 val=0x00
+REG10 f=660 l=225 val=0x00
+REG10 f=661 l=225 val=0x00
+REG10 f=662 l=225 val=0x00
+REG10 f=663 l=225 val=0x00
+REG10 f=664 l=225 val=0x00
+REG10 f=665 l=225 val=0x00
+REG10 f=666 l=225 val=0x00
+REG10 f=667 l=225 val=0x00
+REG10 f=668 l=225 val=0x00
+REG10 f=669 l=225 val=0x00
+REG10 f=670 l=225 val=0x00
+REG10 f=671 l=225 val=0x00
+REG10 f=672 l=225 val=0x00
+REG10 f=673 l=225 val=0x00
+REG10 f=674 l=225 val=0x00
+REG10 f=675 l=225 val=0x00
+REG10 f=676 l=225 val=0x00
+REG10 f=677 l=225 val=0x00
+REG10 f=678 l=225 val=0x00
+REG10 f=679 l=225 val=0x00
+REG10 f=680 l=225 val=0x00
+REG10 f=681 l=225 val=0x00
+REG10 f=682 l=225 val=0x00
+REG10 f=683 l=225 val=0x00
+REG10 f=684 l=225 val=0x00
+REG10 f=685 l=225 val=0x00
+REG10 f=686 l=225 val=0x00
+REG10 f=687 l=225 val=0x00
+REG10 f=688 l=225 val=0x00
+REG10 f=689 l=225 val=0x00
+REG10 f=690 l=225 val=0x00
+REG10 f=691 l=225 val=0x00
+REG10 f=692 l=225 val=0x00
+REG10 f=693 l=225 val=0x00
+REG10 f=694 l=225 val=0x00
+REG10 f=695 l=225 val=0x00
+REG10 f=696 l=225 val=0x00
+REG10 f=697 l=225 val=0x00
+REG10 f=698 l=225 val=0x00
+REG10 f=699 l=225 val=0x00
+REG10 f=700 l=225 val=0x00
+REG10 f=701 l=225 val=0x00
+REG10 f=702 l=225 val=0x00
+REG10 f=703 l=225 val=0x00
+REG10 f=704 l=225 val=0x00
+REG10 f=705 l=225 val=0x00
+REG10 f=706 l=225 val=0x00
+REG10 f=707 l=225 val=0x00
+REG10 f=708 l=225 val=0x00
+REG10 f=709 l=225 val=0x00
+REG10 f=710 l=225 val=0x00
+REG10 f=711 l=225 val=0x00
+REG10 f=712 l=225 val=0x00
+REG10 f=713 l=225 val=0x00
+REG10 f=714 l=225 val=0x00
+REG10 f=715 l=225 val=0x00
+REG10 f=716 l=225 val=0x00
+REG10 f=717 l=225 val=0x00
+REG10 f=718 l=225 val=0x00
+REG10 f=719 l=225 val=0x00
+REG10 f=720 l=225 val=0x00
+REG10 f=721 l=225 val=0x00
+REG10 f=722 l=225 val=0x00
+REG10 f=723 l=225 val=0x00
+REG10 f=724 l=225 val=0x00
+REG10 f=725 l=225 val=0x00
+REG10 f=726 l=225 val=0x00
+REG10 f=727 l=225 val=0x00
+REG10 f=728 l=225 val=0x00
+REG10 f=729 l=225 val=0x00
+REG10 f=730 l=225 val=0x00
+REG10 f=731 l=225 val=0x00
+REG10 f=732 l=225 val=0x00
+REG10 f=732 l=231 val=0x09
+REG10 f=733 l=9 val=0xB8
+REG10 f=733 l=19 val=0xDF
+LINE f=733 l=200 h_counter=3 fire=2
+LINE f=733 l=201 h_counter=2 fire=2
+LINE f=733 l=202 h_counter=1 fire=2
+LINE f=733 l=203 h_counter=0 fire=2
+LINE f=733 l=204 h_counter=223 fire=3
+LINE f=733 l=205 h_counter=222 fire=3
+LINE f=733 l=206 h_counter=221 fire=3
+LINE f=733 l=207 h_counter=220 fire=3
+LINE f=733 l=208 h_counter=219 fire=3
+LINE f=733 l=209 h_counter=218 fire=3
+LINE f=733 l=210 h_counter=217 fire=3
+LINE f=733 l=211 h_counter=216 fire=3
+LINE f=733 l=212 h_counter=215 fire=3
+LINE f=733 l=213 h_counter=214 fire=3
+LINE f=733 l=214 h_counter=213 fire=3
+LINE f=733 l=215 h_counter=212 fire=3
+LINE f=733 l=216 h_counter=211 fire=3
+LINE f=733 l=217 h_counter=210 fire=3
+LINE f=733 l=218 h_counter=209 fire=3
+LINE f=733 l=219 h_counter=208 fire=3
+LINE f=733 l=220 h_counter=207 fire=3
+LINE f=733 l=221 h_counter=206 fire=3
+LINE f=733 l=222 h_counter=205 fire=3
+LINE f=733 l=223 h_counter=204 fire=3
+LINE f=733 l=224 h_counter=204 fire=3
+REG10 f=733 l=225 val=0x00
+LINE f=733 l=225 h_counter=204 fire=3
+REG10 f=733 l=226 val=0x09
+LINE f=733 l=226 h_counter=204 fire=3
+LINE f=733 l=227 h_counter=204 fire=3
+LINE f=733 l=228 h_counter=204 fire=3
+LINE f=733 l=229 h_counter=204 fire=3
+LINE f=733 l=230 h_counter=204 fire=3
+FRAME f=733 fire_total=3 delta=3
+REG10 f=734 l=10 val=0xB8
+REG10 f=734 l=19 val=0xDF
+LINE f=734 l=200 h_counter=3 fire=5
+LINE f=734 l=201 h_counter=2 fire=5
+LINE f=734 l=202 h_counter=1 fire=5
+LINE f=734 l=203 h_counter=0 fire=5
+LINE f=734 l=204 h_counter=223 fire=6
+LINE f=734 l=205 h_counter=222 fire=6
+LINE f=734 l=206 h_counter=221 fire=6
+LINE f=734 l=207 h_counter=220 fire=6
+LINE f=734 l=208 h_counter=219 fire=6
+LINE f=734 l=209 h_counter=218 fire=6
+LINE f=734 l=210 h_counter=217 fire=6
+LINE f=734 l=211 h_counter=216 fire=6
+LINE f=734 l=212 h_counter=215 fire=6
+LINE f=734 l=213 h_counter=214 fire=6
+LINE f=734 l=214 h_counter=213 fire=6
+LINE f=734 l=215 h_counter=212 fire=6
+LINE f=734 l=216 h_counter=211 fire=6
+LINE f=734 l=217 h_counter=210 fire=6
+LINE f=734 l=218 h_counter=209 fire=6
+LINE f=734 l=219 h_counter=208 fire=6
+LINE f=734 l=220 h_counter=207 fire=6
+LINE f=734 l=221 h_counter=206 fire=6
+LINE f=734 l=222 h_counter=205 fire=6
+LINE f=734 l=223 h_counter=204 fire=6
+LINE f=734 l=224 h_counter=204 fire=6
+REG10 f=734 l=225 val=0x00
+LINE f=734 l=225 h_counter=204 fire=6
+REG10 f=734 l=226 val=0x09
+LINE f=734 l=226 h_counter=204 fire=6
+LINE f=734 l=227 h_counter=204 fire=6
+LINE f=734 l=228 h_counter=204 fire=6
+LINE f=734 l=229 h_counter=204 fire=6
+LINE f=734 l=230 h_counter=204 fire=6
+FRAME f=734 fire_total=6 delta=3
+REG10 f=735 l=9 val=0xB8
+REG10 f=735 l=34 val=0xDF
+LINE f=735 l=200 h_counter=3 fire=8
+LINE f=735 l=201 h_counter=2 fire=8
+LINE f=735 l=202 h_counter=1 fire=8
+LINE f=735 l=203 h_counter=0 fire=8
+LINE f=735 l=204 h_counter=223 fire=9
+LINE f=735 l=205 h_counter=222 fire=9
+LINE f=735 l=206 h_counter=221 fire=9
+LINE f=735 l=207 h_counter=220 fire=9
+LINE f=735 l=208 h_counter=219 fire=9
+LINE f=735 l=209 h_counter=218 fire=9
+LINE f=735 l=210 h_counter=217 fire=9
+LINE f=735 l=211 h_counter=216 fire=9
+LINE f=735 l=212 h_counter=215 fire=9
+LINE f=735 l=213 h_counter=214 fire=9
+LINE f=735 l=214 h_counter=213 fire=9
+LINE f=735 l=215 h_counter=212 fire=9
+LINE f=735 l=216 h_counter=211 fire=9
+LINE f=735 l=217 h_counter=210 fire=9
+LINE f=735 l=218 h_counter=209 fire=9
+LINE f=735 l=219 h_counter=208 fire=9
+LINE f=735 l=220 h_counter=207 fire=9
+LINE f=735 l=221 h_counter=206 fire=9
+LINE f=735 l=222 h_counter=205 fire=9
+LINE f=735 l=223 h_counter=204 fire=9
+LINE f=735 l=224 h_counter=204 fire=9
+REG10 f=735 l=225 val=0x00
+LINE f=735 l=225 h_counter=204 fire=9
+REG10 f=735 l=226 val=0x09
+LINE f=735 l=226 h_counter=204 fire=9
+LINE f=735 l=227 h_counter=204 fire=9
+LINE f=735 l=228 h_counter=204 fire=9
+LINE f=735 l=229 h_counter=204 fire=9
+LINE f=735 l=230 h_counter=204 fire=9
+FRAME f=735 fire_total=9 delta=3
+REG10 f=736 l=9 val=0xB8
+REG10 f=736 l=36 val=0xDF
+LINE f=736 l=200 h_counter=3 fire=11
+LINE f=736 l=201 h_counter=2 fire=11
+LINE f=736 l=202 h_counter=1 fire=11
+LINE f=736 l=203 h_counter=0 fire=11
+LINE f=736 l=204 h_counter=223 fire=12
+LINE f=736 l=205 h_counter=222 fire=12
+LINE f=736 l=206 h_counter=221 fire=12
+LINE f=736 l=207 h_counter=220 fire=12
+LINE f=736 l=208 h_counter=219 fire=12
+LINE f=736 l=209 h_counter=218 fire=12
+LINE f=736 l=210 h_counter=217 fire=12
+LINE f=736 l=211 h_counter=216 fire=12
+LINE f=736 l=212 h_counter=215 fire=12
+LINE f=736 l=213 h_counter=214 fire=12
+LINE f=736 l=214 h_counter=213 fire=12
+LINE f=736 l=215 h_counter=212 fire=12
+LINE f=736 l=216 h_counter=211 fire=12
+LINE f=736 l=217 h_counter=210 fire=12
+LINE f=736 l=218 h_counter=209 fire=12
+LINE f=736 l=219 h_counter=208 fire=12
+LINE f=736 l=220 h_counter=207 fire=12
+LINE f=736 l=221 h_counter=206 fire=12
+LINE f=736 l=222 h_counter=205 fire=12
+LINE f=736 l=223 h_counter=204 fire=12
+LINE f=736 l=224 h_counter=204 fire=12
+REG10 f=736 l=225 val=0x00
+LINE f=736 l=225 h_counter=204 fire=12
+REG10 f=736 l=226 val=0x09
+LINE f=736 l=226 h_counter=204 fire=12
+LINE f=736 l=227 h_counter=204 fire=12
+LINE f=736 l=228 h_counter=204 fire=12
+LINE f=736 l=229 h_counter=204 fire=12
+LINE f=736 l=230 h_counter=204 fire=12
+FRAME f=736 fire_total=12 delta=3
+REG10 f=737 l=9 val=0xB8
+REG10 f=737 l=32 val=0xDF
+REG10 f=737 l=225 val=0x00
+REG10 f=737 l=226 val=0x09
+REG10 f=738 l=9 val=0xB8
+REG10 f=738 l=33 val=0xDF
+REG10 f=738 l=225 val=0x00
+REG10 f=738 l=226 val=0x09
+REG10 f=739 l=9 val=0xB8
+REG10 f=739 l=34 val=0xDF
+REG10 f=739 l=225 val=0x00
+REG10 f=739 l=226 val=0x09
+REG10 f=740 l=9 val=0xB8
+REG10 f=740 l=36 val=0xDF
+REG10 f=740 l=225 val=0x00
+REG10 f=740 l=226 val=0x09
+[p9] LDIR BC=0 @z80pc=016A hl=8811 de=0CD5 instr=10078748
+REG10 f=741 l=9 val=0xB8
+REG10 f=741 l=33 val=0xDF
+REG10 f=741 l=225 val=0x00
+REG10 f=741 l=226 val=0x09
+REG10 f=742 l=9 val=0xB8
+REG10 f=742 l=31 val=0xDF
+REG10 f=742 l=225 val=0x00
+REG10 f=742 l=226 val=0x09
+REG10 f=743 l=9 val=0xB8
+REG10 f=743 l=31 val=0xDF
+REG10 f=743 l=225 val=0x00
+REG10 f=743 l=226 val=0x09
+REG10 f=744 l=9 val=0xB8
+REG10 f=744 l=31 val=0xDF
+REG10 f=744 l=225 val=0x00
+REG10 f=744 l=226 val=0x09
