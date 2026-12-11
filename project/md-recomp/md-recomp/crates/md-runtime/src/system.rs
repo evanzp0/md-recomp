@@ -46,6 +46,10 @@ pub enum TraceKind {
     /// 68k 写 $A11200（Z80 reset 线）：value = 写入字节（bit0=1 断言 /
     /// 0 释放），pc = 写者指令起始 PC。P6 §6.2 探针用。
     Z80Reset,
+    /// 68k 写 VDP 数据口（$C00000/$C00002 字写完成点）：addr = 写前 VDP
+    /// 地址计数器，value = 写入字，pc = 写者指令起始 PC。P19b CPU 写流
+    /// 归属用（纯诊断事件，不影响仿真）。
+    VdpDataWrite,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -565,17 +569,21 @@ impl BusParts<'_> {
     }
 
     fn trigger_dma(&mut self) {
+        // ADR-0041：DMA 源可为 WRAM（reg#23 类型 1 = 68k 总线内区），
+        // run_dma 需要同时访问 ROM 与 WRAM。
         let rom = std::mem::take(&mut *self.rom);
-        let cycles = self.vdp.run_dma(&rom);
+        let wram = std::mem::take(&mut *self.wram);
+        let cycles = self.vdp.run_dma(&rom, &wram);
         *self.rom = rom;
+        *self.wram = wram;
         // ADR-0029：DMA 停摆周期真实计费（旧实现丢弃返回值，DMA 期间 68k
         // 零停摆 —— 命令链相位与 GPGX 无法对齐的直接原因之一）。
         self.vdp.dma_stall_pending = self.vdp.dma_stall_pending.saturating_add(cycles);
-        self.emit(TraceKind::DmaStart, self.vdp.addr, cycles);
+        self.emit_pc(TraceKind::DmaStart, self.vdp.addr, cycles);
     }
     /// VDP 控制字（字写入）。
     fn vdp_ctrl_write(&mut self, w: u16) {
-        self.emit(TraceKind::CtrlWord, 0xC00004, w as u32);
+        self.emit_pc(TraceKind::CtrlWord, 0xC00004, w as u32);
         // 寄存器写判定（ADR-0027，GPGX vdp_68k_ctrl_w 同源）：
         // (data & 0xC000) == 0x8000 才是寄存器写；旧实现仅检 bit15，
         // 把地址设置字（CD1-CD0=11，如 $C000；CD1-CD0=10，如 $8000）
@@ -762,6 +770,14 @@ impl BusParts<'_> {
                                 self.vdp.dmafill_pending = false;
                                 self.vdp.fill_value = (w >> 8) as u8;
                                 self.trigger_dma();
+                            }
+                            if let Some(t) = self.trace {
+                                t(&SystemTraceEvent {
+                                    kind: TraceKind::VdpDataWrite,
+                                    addr: self.vdp.addr,
+                                    value: w as u32,
+                                    pc: self.op_pc.get(),
+                                });
                             }
                             self.vdp.data_write(w);
                         }

@@ -129,6 +129,7 @@ fn main() {
                     ev.value, ev.pc
                 );
             }
+            TraceKind::VdpDataWrite => {}
         }));
         let _ = &mut instr_since_print;
     }

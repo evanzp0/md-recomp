@@ -25,6 +25,22 @@ pub const CRAM_SIZE: usize = 0x80;
 pub const VSRAM_SIZE: usize = 0x50;
 pub const VINT_LINE_DEFAULT: u16 = 224;
 
+/// 68k 总线 ROM 区字节读（ADR-0041）：与 system.rs bus_read8 的 ROM/
+/// 镜像语义一致（$000000-$2FFFFF 直读、$300000-$7FFFFF 按 4MB 掩码镜像）。
+fn rom_bus_read(rom: &[u8], s: u32) -> u8 {
+    let a = s & 0x00FF_FFFF;
+    let i = match a {
+        0x000000..=0x2FFFFF => a as usize,
+        0x300000..=0x7FFFFF => (a & 0x3F_FFFF) as usize,
+        _ => return 0xFF,
+    };
+    if i < rom.len() {
+        rom[i]
+    } else {
+        0xFF
+    }
+}
+
 /// 数据访问目标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -143,10 +159,13 @@ impl Vdp {
         self.hv_latch = 0;
     }
 
-    /// 阶段 1 控制字（bit15=0）。
+    /// 阶段 1 控制字（bit15=0）。ADR-0041：地址 = 旧 A15-14 锁存 | (w & 0x3FFF)
+    /// （GPGX vdp_68k_ctrl_w 同构：addr = addr_latch | (data & 0x3FFF)，无移位；
+    /// 旧实现 (w & 0x3FFF) << 1 把字节地址当字地址左移一位，全部 DMA/写目的
+    /// 地址 ×2 错位 —— GPGX 实测 $4800/$0080 命令两侧分别落 $0800/$1000）。
     pub fn ctrl_phase1(&mut self, w: u16) {
         self.pending = true;
-        self.addr = ((w & 0x3FFF) as u32) << 1;
+        self.addr = (self.addr & 0xC000) | ((w & 0x3FFF) as u32);
         // ADR-0038：code 寄存器低 2 位（CD0-CD1）= 字顶 2 位（GPGX 同源）。
         self.code = (self.code & 0x3C) | ((w >> 14) & 3) as u8;
         self.mode_base = ((w >> 14) & 3) as u8;
@@ -158,16 +177,16 @@ impl Vdp {
         self.addr = (self.addr & 0x3FFF) | ((w as u32 & 3) << 14);
         // ADR-0038：code 高 4 位（CD2-CD5）= 字 bit5-2（GPGX 同源）。
         self.code = (self.code & 0x03) | (((w >> 2) & 0x3C) as u8);
-        let vsram = w & 0x14 != 0;
-        self.target = if vsram {
-            Target::Vsram
-        } else {
-            match self.mode_base {
-                2 | 3 => Target::Cram,
-                _ => Target::Vram,
-            }
+        // ADR-0041：目的 = code 低 4 位（GPGX vdp_bus_w/vdp_68k_data_r 同构）
+        //   写：0x01 = VRAM、0x03 = CRAM、0x05 = VSRAM；
+        //   读：0x00 = VRAM、0x04 = VSRAM、0x08 = CRAM。
+        // 旧实现用 mode_base/w&0x14 启发式，CRAM/VSRAM DMA 被写进 VRAM。
+        self.target = match self.code & 0x0F {
+            0x03 | 0x08 => Target::Cram,
+            0x05 | 0x04 => Target::Vsram,
+            _ => Target::Vram,
         };
-        self.write_flag = self.mode_base & 1 != 0;
+        self.write_flag = self.code & 0x01 != 0;
         // fill 型 DMA：阶段 2 检出 CD5 + DMA 使能 + reg#23>>6==2 → 挂起，
         // 等首个数据口写触发（GPGX dmafill 语义）。
         self.dmafill_pending = self.code & 0x20 != 0
@@ -259,7 +278,10 @@ impl Vdp {
     }
 
     fn bump_addr(&mut self) {
-        self.addr = (self.addr & 0xFFFF) + ((self.auto_inc as u32) << 1);
+        // ADR-0041：地址推进 = auto_inc 字节/访问（GPGX vdp_bus_w 尾部
+        // `addr += reg[15]` 同构；旧实现 inc<<1 —— 字写多推进一倍，与
+        // GPGX 字节单位不符）。
+        self.addr = (self.addr & 0xFFFF) + self.auto_inc as u32;
     }
 
     /// 状态寄存器读（$C00004 读）。V-int pending 位读后清除。
@@ -302,52 +324,128 @@ impl Vdp {
         }
     }
 
-    /// DMA 执行（from-ROM / fill / copy）。类型 = reg#23>>6（ADR-0038）：
-    /// 0/1 = 68k 总线源（4 周期/字）；2 = fill（2 周期/字节）；
-    /// 3 = copy（4 周期/字，旧实现 2 周期/字 —— 与 GPGX 空槽速率不符）。
-    /// 返回 CPU 停摆折算周期。
-    pub fn run_dma(&mut self, rom: &[u8]) -> u32 {
-        let len_words = (((self.regs[19] as u16) | ((self.regs[20] as u16) << 8)) as u32) + 1;
-        let src = (self.regs[21] as u32) << 8 | (self.regs[22] as u32);
+    /// DMA 字写入（ADR-0041）：按 self.target 路由，语义与 data_write
+    /// 的字写完全一致（同一套 dump 空间字节序约定）。
+    fn dma_bus_w(&mut self, a: u32, w: u16) {
+        match self.target {
+            Target::Vram => {
+                let a = (a & 0xFFFF) as usize;
+                self.vram[a] = (w >> 8) as u8;
+                self.vram[a ^ 1] = w as u8;
+                self.stat.vram_writes += 1;
+            }
+            Target::Cram => {
+                let idx = ((a >> 1) as usize) & 0x3F;
+                let o = idx * 2;
+                if o + 1 < CRAM_SIZE {
+                    self.cram[o] = (w & 0xFF) as u8;
+                    self.cram[o + 1] = ((w >> 8) & 0x0F) as u8;
+                }
+            }
+            Target::Vsram => {
+                let idx = ((a >> 1) as usize) & 0x27;
+                let o = idx * 2;
+                if o + 1 < VSRAM_SIZE {
+                    self.vsram[o] = (w & 0xFF) as u8;
+                    self.vsram[o + 1] = ((w >> 8) & 0x07) as u8;
+                }
+            }
+        }
+    }
+
+    /// DMA 执行（ADR-0041：源地址模型 GPGX vdp_ctrl.c 同构）。类型 =
+    /// reg#23>>6：0 = 68k 总线外区（ROM，$000000-$7FFFFF，128K 窗口回绕）；
+    /// 1 = 68k 总线内区（WRAM，64K 回绕）；2 = fill（维持 P16 校准口径）；
+    /// 3 = VRAM copy（4 周期/字）。
+    ///
+    /// 源地址（GPGX 同构，旧实现 reg21/22 左右颠倒且丢失 reg23 高位，
+    /// 且把类型 1 当 ROM 源 —— 热块写入 ROM 头部字节的直接根因）：
+    ///   dma_src = (reg22<<8) | reg21      （reg21 = 低字节 A7-A1）
+    ///   外区源 = (reg23<<17) | (dma_src<<1)，每字后 128K 窗口回绕
+    ///   内区源 = WRAM[(dma_src<<1) & 0xFFFF]
+    /// 长度 = reg19|reg20<<8，预递减计数器：0 → 0x10000（旧实现 +1 多传
+    /// 一字：512 字 DMA 尾部多写 2 字节垃圾，与 GPGX 512 字不符）。
+    /// 完成后（GPGX vdp_dma_update 同构）：reg21/22 += 长度原值、
+    /// reg19/20 = 0。返回 CPU 停摆折算周期。
+    pub fn run_dma(&mut self, rom: &[u8], wram: &[u8]) -> u32 {
+        let len_raw = (self.regs[19] as u32) | ((self.regs[20] as u32) << 8);
+        let len_words = if len_raw == 0 { 0x10000 } else { len_raw };
+        let dma_src = ((self.regs[22] as u32) << 8) | (self.regs[21] as u32);
         let ty = self.regs[23] >> 6;
         let mut cycles: u32 = 0;
 
         if ty <= 1 {
-            // DMA from 68k 总线（ROM 源，字节源地址 = regs21/22 × 2）
+            // DMA from 68k 总线（ADR-0041：0 = ROM 外区 / 1 = WRAM 内区）。
+            // 目的地按 self.target 路由（GPGX vdp_bus_w 同构）——旧实现
+            // 无视 code 一律写 VRAM，调色板 DMA（code 0x03 = CRAM）污染了
+            // VRAM HScroll 区。每字目的推进 = auto_inc 字节。
             self.stat.dma_from_rom_count += 1;
-            let dst = (self.addr & 0xFFFF) as usize;
-            let mut s = ((src & 0xFFFF) as usize) * 2;
-            for i in 0..len_words {
-                let o = (dst + (i as usize) * 2) & 0xFFFF;
-                let b0 = if s < rom.len() { rom[s] } else { 0 };
-                let b1 = if s + 1 < rom.len() { rom[s + 1] } else { 0 };
-                self.vram[o] = b0;
-                self.vram[o ^ 1] = b1;
-                s = s.wrapping_add(2);
-                cycles += 4;
+            let inc = self.auto_inc as u32;
+            let start = self.addr & 0xFFFF;
+            if ty == 0 {
+                // ROM 外区：base = reg23<<17，每字后 128K 窗口回绕
+                let base = (self.regs[23] as u32) << 17;
+                let mut s = base | ((dma_src << 1) & 0x1FFFF);
+                for i in 0..len_words {
+                    let a = (start + i * inc) & 0xFFFF;
+                    let w =
+                        ((rom_bus_read(rom, s) as u16) << 8) | rom_bus_read(rom, s.wrapping_add(1)) as u16;
+                    self.dma_bus_w(a, w);
+                    s = base | ((s.wrapping_add(2)) & 0x1FFFF);
+                    cycles += 4;
+                }
+            } else {
+                // WRAM 内区：64K 回绕（GPGX vdp_dma_68k_ram）
+                let mut o = ((dma_src << 1) & 0xFFFF) as usize;
+                for i in 0..len_words {
+                    let a = (start + i * inc) & 0xFFFF;
+                    let w = ((wram[o] as u16) << 8) | wram[(o + 1) & 0xFFFF] as u16;
+                    self.dma_bus_w(a, w);
+                    o = (o + 2) & 0xFFFF;
+                    cycles += 4;
+                }
             }
         } else if ty == 3 {
-            // VRAM copy（长度单位：字节；ADR-0038：成本 2 周期/字节）
+            // VRAM copy（ADR-0041 GPGX 同构：源 = dma_src 字节地址直读，
+            // dump 空间落点 = 原地址（GPGX 内部 ^1 通道翻转经 dump 字节序
+            // 还原后抵消）；目的按 auto_inc 步进；长度单位 = 字节）
             self.stat.dma_copy_count += 1;
-            let src_v = (src & 0xFFFF) as usize;
-            let dst = (self.addr & 0xFFFF) as usize;
-            for i in 0..len_words {
-                let sv = self.vram[(src_v + i as usize) & 0xFFFF];
-                self.vram[(dst + i as usize) & 0xFFFF] = sv;
+            let inc = self.auto_inc as u32;
+            let mut sv = (dma_src & 0xFFFF) as usize;
+            let mut da = (self.addr & 0xFFFF) as usize;
+            for _ in 0..len_words {
+                let data = self.vram[sv];
+                self.vram[da] = data;
+                sv = (sv + 1) & 0xFFFF;
+                da = (da + inc as usize) & 0xFFFF;
                 cycles += 4;
             }
         } else {
-            // VRAM fill（填充值 = 首个数据口字的高字节，ADR-0038；2 周期/字节）
+            // VRAM fill（ADR-0041 维持既有口径：长度 = raw+1 个字 × 2 字节
+            // 连续写、2 周期/字节（不套用预递减 0→0x10000 映射，与旧实现
+            // 逐字节一致）—— 本 ROM 唯一 fill = f3 零值清零（零值 × 已清零
+            // VRAM 内容等价）；字节通道/步进/长度口径差异连同计费一并
+            // 留待 P19c 与 v16 数据共同校准）
             self.stat.dma_fill_count += 1;
             let fill = self.fill_value;
             let dst = (self.addr & 0xFFFF) as usize;
-            for i in 0..len_words * 2 {
+            let fill_words = len_raw + 1;
+            for i in 0..fill_words * 2 {
                 let o = (dst + i as usize) & 0xFFFF;
                 self.vram[o] = fill;
                 cycles += 2;
             }
         }
-        self.addr = (self.addr & 0xFFFF) + ((self.auto_inc as u32) << 1) * len_words;
+        self.addr = (self.addr & 0xFFFF)
+            + (self.auto_inc as u32)
+                * if ty == 2 { len_raw + 1 } else { len_words };
+
+        // 完成后源/长度寄存器更新（GPGX vdp_dma_update 完成路径同构）
+        let end = (dma_src + len_raw) & 0xFFFF;
+        self.regs[21] = (end & 0xFF) as u8;
+        self.regs[22] = (end >> 8) as u8;
+        self.regs[19] = 0;
+        self.regs[20] = 0;
         cycles
     }
 }
