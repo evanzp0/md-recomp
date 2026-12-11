@@ -405,11 +405,13 @@ impl Z80 {
         if a < 0x1FFF {
             self.ram[a] = val;
         } else if a == 0x1FFF {
-            // bank 寄存器（同时写 RAM 字节；读 $1FFF 返回 RAM 字节，ADR-0016）
-            // 【ADR-0034 注】本 ROM 仅引导期写 $1FFF=0（bank 已为 0），
-            // 无行为差异；GPGX 侧 $1FFF 是否真有 bank 副作用待源码复核。
+            // ADR-0042（修正 ADR-0016）：$1FFF = 普通 RAM 字节，无 bank 副作用。
+            // GPGX 源码 core/memz80.c z80_memory_w：case 0/1 = $0000-$3FFF
+            // 全部 zram[address & 0x1FFF]（8K 镜像），bank 寄存器在
+            // $6000-$60FF（gen_zbank_w）。本轮 dump/v16 + p19c 探针双证：
+            // 68k 经 $A01FFF 写（5132 笔）GPGX 侧 zram[$1FFF] 正常落地，
+            // 引擎侧同口径；Z80 自写仅引导期 1 笔（值 0）。
             self.ram[0x1FFF] = val;
-            self.bank = val as u16;
         } else if a < 0x4000 {
             self.ram[a & 0x1FFF] = val;
         } else if a == 0x4000 {
@@ -420,10 +422,15 @@ impl Z80 {
             self.ym_latch[1] = val;
         } else if a == 0x4003 {
             bus.ym_write(1, self.ym_latch[1], val);
-        } else if (0x6000..0x7F11).contains(&a) {
-            // 【ADR-0034】Sega 9-bit 串行 bank 寄存器：每次写 $6000 将
-            // 写入数据 bit0 移入 9-bit 移位寄存器最高位（右移）。9 次写
-            // 后首写的 bit 落到 bit0（MSB-first 协议）。
+        } else if (0x6000..=0x60FF).contains(&a) {
+            // 【ADR-0034 / ADR-0042 范围收紧】Sega 9-bit 串行 bank 寄存器：
+            // 每次写将数据 bit0 移入移位寄存器最高位（右移）。GPGX
+            // gen_zbank_w：zbank = ((zbank>>1) | ((data&1)<<23)) & 0xFF8000
+            // ——23 位 ROM 地址口径，与引擎 9-bit bank<<15 算术等价。
+            // 范围由 (0x6000..0x7F11) 收紧到 GPGX 口径 $6000-$60FF
+            // （memz80.c case 3 仅 case 0x60 调 gen_zbank_w；$7F00-$7FFF
+            // 为 VDP 请求路径，本 ROM 未使用）。旧实现 bank=val 的 $1FFF
+            // 侧通道同时废除（见上）。
             // 实测依据：驱动分发循环写序列 [01,04,02,01,80,40,20,10,08]
             //（$1FE9=$80 RLCA + $1FE8=$04 RRCA×8）→ bank=9，与 GPGX
             // 拷贝源 $833C → ROM[0x4833C] 音乐数据位置吻合（P11）。
@@ -1797,7 +1804,7 @@ mod tests {
         assert_eq!(z.sp, 0x1FF0);
     }
 
-    /// $1FFF bank 寄存器写 + banked ROM 窗口读。
+    /// $1FFF 普通 RAM 写（ADR-0042：无 bank 副作用）+ banked ROM 窗口读。
     #[test]
     fn test_ed_ld_hl_nn_and_bank() {
         let mut bus = TestBus::new(vec![0; 0x20000]);
@@ -1805,10 +1812,13 @@ mod tests {
         let prog = [0x3E, 0x02, 0x32, 0xFF, 0x1F, 0x76];
         load(&mut z, &prog);
         z.run(200, &mut bus);
-        assert_eq!(z.bank, 2);
+        // ADR-0042（修正 ADR-0016）：$1FFF = 普通 RAM 字节，bank 不变
+        // （GPGX memz80.c z80_memory_w：$0000-$3FFF 全部 zram，无副作用；
+        // bank 寄存器在 $6000-$60FF，test_bank_via_6000 覆盖）。
+        assert_eq!(z.bank, 0, "$1FFF 写不触碰 bank（ADR-0042）");
         assert_eq!(z.ram[0x1FFF], 0x02, "$1FFF 读返回 RAM 字节");
-        // banked 窗口读：$8000 + 2*0x8000 = ROM 0x10000
-        bus.rom[0x10000] = 0x5A;
+        // banked 窗口读仍指向 bank0：$8000 = ROM 0x0000
+        bus.rom[0x00000] = 0x5A;
         z.r_main[RA] = 0;
         z.halted = false;
         z.pc = 0x20;

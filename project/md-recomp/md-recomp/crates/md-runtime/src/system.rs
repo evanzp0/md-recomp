@@ -50,6 +50,11 @@ pub enum TraceKind {
     /// 地址计数器，value = 写入字，pc = 写者指令起始 PC。P19b CPU 写流
     /// 归属用（纯诊断事件，不影响仿真）。
     VdpDataWrite,
+    /// 68k 写 Z80 窗口邮箱区（$A01F00-$A01FFF，覆盖 $1FFB/$1FFC VM 门与
+    /// $1FFE/$1FFF ready 字）：addr = $A00000|子地址，value = 写入字节，
+    /// pc = 写者指令起始 PC。P19c 任务 2 写者定位用（纯诊断事件，不影
+    /// 响仿真；addr 顶层恒 $A00000，子地址 = addr & 0xFFFF）。
+    MailboxWrite,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -111,6 +116,9 @@ pub struct System {
     /// WRAM 写监视区间（WRAM 偏移，None = 关闭）。P3-GATE-001 诊断用，
     /// 硬复位不清理。开启后每笔命中写会触发 TraceKind::WramWrite 事件。
     pub wram_watch: Option<(u16, u16)>,
+    /// 第二 WRAM 写监视区间（P19c：$F809 命令邮箱用；None = 关闭）。
+    /// 硬复位不清理。与 wram_watch 同口径触发 TraceKind::WramWrite。
+    pub wram_watch_b: Option<(u16, u16)>,
     /// 68k 读 $A01F2A（Z80 ready 字节）监视（P10 观测插桩）：每笔命中读以
     /// (68k pc, 读值) 回调。镜像 BizHawk v7 Lua R_A01F2A 钩子口径。
     /// 硬复位不清理（宿主侧挂钩，非仿真状态）。
@@ -161,6 +169,7 @@ impl System {
             trace: None,
             frame_boundary_cb: None,
             wram_watch: None,
+            wram_watch_b: None,
             a01f2a_read_watch: None,
             a01f2a_write_watch: None,
             stall_debt: 0,
@@ -376,6 +385,7 @@ impl System {
                 op_pc: &op_pc_cell,
                 now: now_cell,
                 wram_watch: self.wram_watch,
+                wram_watch_b: self.wram_watch_b,
                 a01f2a_read_watch: &mut self.a01f2a_read_watch,
                 a01f2a_write_watch: &mut self.a01f2a_write_watch,
             };
@@ -538,6 +548,8 @@ struct BusParts<'a> {
     now: std::cell::Cell<u64>,
     /// WRAM 写监视区间（偏移口径；None = 关闭）。
     wram_watch: Option<(u16, u16)>,
+    /// 第二 WRAM 写监视区间（P19c；None = 关闭）。
+    wram_watch_b: Option<(u16, u16)>,
     /// 68k 读 $A01F2A 监视（P10 观测插桩；None = 关闭）。
     pub a01f2a_read_watch: &'a mut Option<Box<dyn FnMut(u32, u8)>>,
     /// 68k 写 $A01F2A 监视（P10 观测插桩；None = 关闭）。
@@ -744,6 +756,15 @@ impl BusParts<'_> {
                         self.ym.reg_write(1, self.ym.latch68k[1], val)
                     }
                     _ => {
+                        // P19c：68k 写 Z80 窗口 $1F00-$1FFF（邮箱/VM 门区）
+                        // 全量留痕（先于 write8，写者 PC = 本指令起始）。
+                        if (0x1F00..=0x1FFF).contains(&sub) {
+                            self.emit_pc(
+                                TraceKind::MailboxWrite,
+                                0xA00000 | sub as u32,
+                                val as u32,
+                            );
+                        }
                         if sub == 0x1F2A {
                             let pc = self.op_pc.get();
                             if let Some(f) = self.a01f2a_write_watch.as_mut() {
@@ -796,6 +817,18 @@ impl BusParts<'_> {
             0xE00000..=0xFFFFFF => {
                 let o = (a & 0xFFFF) as u16;
                 if let Some((lo, hi)) = self.wram_watch {
+                    if o >= lo && o <= hi {
+                        if let Some(t) = self.trace {
+                            t(&SystemTraceEvent {
+                                kind: TraceKind::WramWrite,
+                                addr: o as u32,
+                                value: val as u32,
+                                pc: self.op_pc.get(),
+                            });
+                        }
+                    }
+                }
+                if let Some((lo, hi)) = self.wram_watch_b {
                     if o >= lo && o <= hi {
                         if let Some(t) = self.trace {
                             t(&SystemTraceEvent {
@@ -917,6 +950,7 @@ mod tests {
                 op_pc: &op_pc_cell,
                 now: std::cell::Cell::new(0),
                 wram_watch: None,
+                wram_watch_b: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
             };
@@ -978,6 +1012,7 @@ mod tests {
                 op_pc: &op_pc_cell,
                 now: std::cell::Cell::new(0),
                 wram_watch: None,
+                wram_watch_b: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
             };
@@ -1012,6 +1047,7 @@ mod tests {
                 op_pc: &op_pc_cell,
                 now: std::cell::Cell::new(0),
                 wram_watch: None,
+                wram_watch_b: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
             };
@@ -1039,6 +1075,7 @@ mod tests {
                 op_pc: &op_pc_cell,
                 now: std::cell::Cell::new(0),
                 wram_watch: None,
+                wram_watch_b: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
             };
@@ -1065,6 +1102,7 @@ mod tests {
                 op_pc: &op_pc_cell,
                 now: std::cell::Cell::new(0),
                 wram_watch: None,
+                wram_watch_b: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
             };
@@ -1085,6 +1123,7 @@ mod tests {
                 op_pc: &op_pc_cell,
                 now: std::cell::Cell::new(0),
                 wram_watch: None,
+                wram_watch_b: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
             };
@@ -1145,6 +1184,7 @@ mod tests {
                 op_pc: &op_pc_cell,
                 now: std::cell::Cell::new(0),
                 wram_watch: None,
+                wram_watch_b: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
             };
@@ -1194,6 +1234,7 @@ mod tests {
                 op_pc: &op_pc_cell,
                 now: now_cell,
                 wram_watch: None,
+                wram_watch_b: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
             };
@@ -1238,6 +1279,7 @@ mod tests {
                 op_pc: &op_pc_cell,
                 now: std::cell::Cell::new(0),
                 wram_watch: None,
+                wram_watch_b: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
             };

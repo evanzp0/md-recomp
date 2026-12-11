@@ -1,1 +1,0 @@
-# VDP Registers 域不存在, 请改用 BizHawk savestate 或 Hex Editor 导出

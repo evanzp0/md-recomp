@@ -130,6 +130,7 @@ fn main() {
                 );
             }
             TraceKind::VdpDataWrite => {}
+            TraceKind::MailboxWrite => {}
         }));
         let _ = &mut instr_since_print;
     }
