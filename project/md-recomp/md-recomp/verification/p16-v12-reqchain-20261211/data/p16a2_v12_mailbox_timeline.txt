@@ -1,0 +1,137 @@
+邮箱写事件 5314 笔
+按 kind: {'W_A01FFC': 1, 'W_A01FFF': 5132, 'W_A01FFD': 54, 'W_A01FFE': 54, 'W_A01FFB': 73}
+
+== W_A01FFE 全部时间线 ==
+  f  744 pc= 03770A val=03
+  f  758 pc= 03770A val=03
+  f  772 pc= 03770A val=0C
+  f  793 pc= 03770A val=03
+  f  799 pc= 038000 val=80
+  f  835 pc= 038000 val=80
+  f  871 pc= 038000 val=80
+  f  996 pc= 03770A val=0C
+  f 1017 pc= 03770A val=03
+  f 1024 pc= 03770A val=03
+  f 1031 pc= 03770A val=03
+  f 1038 pc= 03770A val=03
+  f 1045 pc= 03770A val=03
+  f 1052 pc= 03770A val=03
+  f 1070 pc= 03770A val=0C
+  f 1075 pc= 03770A val=0C
+  f 1080 pc= 03770A val=0C
+  f 1087 pc= 03770A val=0C
+  f 1101 pc= 03770A val=0C
+  f 1115 pc= 03770A val=0C
+  f 1129 pc= 03770A val=0C
+  f 1143 pc= 03770A val=0C
+  f 1157 pc= 03770A val=0C
+  f 1171 pc= 03770A val=0C
+  f 1185 pc= 03770A val=03
+  f 1192 pc= 03770A val=03
+  f 1206 pc= 03770A val=03
+  f 1220 pc= 03770A val=0C
+  f 1241 pc= 03770A val=03
+  f 1248 pc= 03770A val=03
+  f 1262 pc= 03770A val=03
+  f 1264 pc= 037F50 val=80
+  f 1500 pc= 03770A val=0C
+  f 1514 pc= 03770A val=03
+  f 1521 pc= 03770A val=03
+  f 1528 pc= 03770A val=03
+  f 1549 pc= 03770A val=03
+  f 1556 pc= 03770A val=0C
+  f 1563 pc= 03770A val=03
+  f 1570 pc= 03770A val=0C
+  f 1577 pc= 03770A val=0C
+  f 1584 pc= 03770A val=0C
+  f 1591 pc= 03770A val=03
+  f 1598 pc= 03770A val=0C
+  f 1612 pc= 03770A val=0C
+  f 1619 pc= 03770A val=03
+  f 1626 pc= 03770A val=0C
+  f 1633 pc= 03770A val=0C
+  f 1640 pc= 03770A val=03
+  f 1661 pc= 03770A val=03
+  f 1668 pc= 03770A val=0C
+  f 1675 pc= 03770A val=03
+  f 1679 pc= 037F50 val=80
+  f 1722 pc= 038000 val=80
+
+== W_A01FFD 全部时间线 ==
+  f  744 pc= 0376EC val=01
+  f  758 pc= 0376EC val=01
+  f  772 pc= 0376EC val=01
+  f  793 pc= 0376EC val=01
+  f  799 pc= 038008 val=80
+  f  835 pc= 038008 val=80
+  f  871 pc= 038008 val=80
+  f  996 pc= 0376EC val=01
+  f 1017 pc= 0376EC val=01
+  f 1024 pc= 0376EC val=01
+  f 1031 pc= 0376EC val=01
+  f 1038 pc= 0376EC val=01
+  f 1045 pc= 0376EC val=01
+  f 1052 pc= 0376EC val=01
+  f 1070 pc= 0376EC val=01
+  f 1075 pc= 0376EC val=01
+  f 1080 pc= 0376EC val=01
+  f 1087 pc= 0376EC val=01
+  f 1101 pc= 0376EC val=01
+  f 1115 pc= 0376EC val=01
+  f 1129 pc= 0376EC val=01
+  f 1143 pc= 0376EC val=01
+  f 1157 pc= 0376EC val=01
+  f 1171 pc= 0376EC val=01
+  f 1185 pc= 0376EC val=01
+  f 1192 pc= 0376EC val=01
+  f 1206 pc= 0376EC val=01
+  f 1220 pc= 0376EC val=01
+  f 1241 pc= 0376EC val=01
+  f 1248 pc= 0376EC val=01
+  f 1262 pc= 0376EC val=01
+  f 1264 pc= 037F58 val=80
+  f 1500 pc= 0376EC val=01
+  f 1514 pc= 0376EC val=01
+  f 1521 pc= 0376EC val=01
+  f 1528 pc= 0376EC val=01
+  f 1549 pc= 0376EC val=01
+  f 1556 pc= 0376EC val=01
+  f 1563 pc= 0376EC val=01
+  f 1570 pc= 0376EC val=01
+  f 1577 pc= 0376EC val=01
+  f 1584 pc= 0376EC val=01
+  f 1591 pc= 0376EC val=01
+  f 1598 pc= 0376EC val=01
+  f 1612 pc= 0376EC val=01
+  f 1619 pc= 0376EC val=01
+  f 1626 pc= 0376EC val=01
+  f 1633 pc= 0376EC val=01
+  f 1640 pc= 0376EC val=01
+  f 1661 pc= 0376EC val=01
+  f 1668 pc= 0376EC val=01
+  f 1675 pc= 0376EC val=01
+  f 1679 pc= 037F58 val=80
+  f 1722 pc= 038008 val=80
+
+ready_1f2a 非零帧数: 140, 首帧 8, 末帧 1799
+  f8 ready=64
+  f745 ready=FA0
+  f749 ready=FA0
+  f751 ready=FA0
+  f760 ready=FA0
+  f761 ready=FA0
+  f770 ready=FA0
+  f773 ready=FA0
+  f775 ready=FA0
+  f776 ready=FA0
+  f783 ready=FA0
+  f796 ready=FA0
+  f798 ready=FA0
+  f803 ready=FA0
+  f808 ready=FA0
+  f811 ready=FA0
+  f824 ready=FA0
+  f843 ready=FA0
+  f850 ready=FA0
+  f864 ready=FA0
+  连续区间 119 段: 8-8, 745-745, 749-749, 751-751, 760-761, 770-770, 773-773, 775-776, 783-783, 796-796, 798-798, 803-803 ...

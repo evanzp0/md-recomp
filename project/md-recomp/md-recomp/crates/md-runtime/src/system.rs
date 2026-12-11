@@ -555,7 +555,6 @@ impl BusParts<'_> {
         self.vdp.dma_stall_pending = self.vdp.dma_stall_pending.saturating_add(cycles);
         self.emit(TraceKind::DmaStart, self.vdp.addr, cycles);
     }
-
     /// VDP 控制字（字写入）。
     fn vdp_ctrl_write(&mut self, w: u16) {
         self.emit(TraceKind::CtrlWord, 0xC00004, w as u32);
@@ -569,12 +568,16 @@ impl BusParts<'_> {
             let val = (w & 0xFF) as u8;
             self.emit_pc(TraceKind::VdpRegWrite, reg as u32, val as u32);
             self.vdp.reg_write(reg, val);
-            // DMA 触发：reg#23 写 + reg#1 bit5（DMA 使能）
-            if reg == 23 && self.vdp.regs[1] & 0x20 != 0 && val != 0 {
-                self.trigger_dma();
-            }
+            // ADR-0038：reg#23 写入不再是触发点（旧实现此处触发且用
+            // reg#1 bit5 判定，触发点/使能位均错，地址/长度用旧值）。
         } else if self.vdp.pending {
             self.vdp.ctrl_phase2(w);
+            // ADR-0038：DMA 触发点 = 第二地址字完成（CD5 置位）且
+            // reg#1 bit4（DMA 使能）。copy/from-ROM 立即触发；fill
+            // 已在 ctrl_phase2 内挂起到数据口。
+            if self.vdp.phase2_dma_trigger() {
+                self.trigger_dma();
+            }
         } else {
             self.vdp.ctrl_phase1(w);
         }
@@ -735,6 +738,13 @@ impl BusParts<'_> {
                             self.vdp.write_latch = val;
                         } else {
                             let w = ((self.vdp.write_latch as u16) << 8) | val as u16;
+                            // ADR-0038：fill 型 DMA 在首个数据口字写触发，
+                            // 填充值 = 该字高字节（总线首字节）。
+                            if self.vdp.dmafill_pending {
+                                self.vdp.dmafill_pending = false;
+                                self.vdp.fill_value = (w >> 8) as u8;
+                                self.trigger_dma();
+                            }
                             self.vdp.data_write(w);
                         }
                     }
