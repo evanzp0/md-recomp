@@ -346,6 +346,7 @@ impl System {
             let low_ram = &mut self.low_ram;
             let trace = &mut self.trace;
             let op_pc_cell = std::cell::Cell::new(0u32);
+            let now_cell = std::cell::Cell::new(0u64);
             let mut no_watch_r: Option<Box<dyn FnMut(u32, u8)>> = None;
             let mut no_watch_w: Option<Box<dyn FnMut(u32, u8)>> = None;
             let mut parts = BusParts {
@@ -359,6 +360,7 @@ impl System {
                 trace,
                 ctrl_hi_latch: self.ctrl_hi_latch,
                 op_pc: &op_pc_cell,
+                now: now_cell,
                 wram_watch: self.wram_watch,
                 a01f2a_read_watch: &mut self.a01f2a_read_watch,
                 a01f2a_write_watch: &mut self.a01f2a_write_watch,
@@ -375,6 +377,8 @@ impl System {
                 }
                 // 写者 PC 归属：步进前 cpu.pc = 即将执行的指令起始地址。
                 op_pc_cell.set(cpu.pc);
+                // ADR-0037：YM busy 时戳 = 已完成行周期 + 行内周期。
+                parts.now.set(self.cycle + line_cycle as u64);
                 let c = cpu.step(&mut parts);
                 line_cycle += c;
                 // ADR-0029：取出本指令触发的 DMA 停摆周期并计入行预算；
@@ -508,6 +512,8 @@ struct BusParts<'a> {
     ctrl_hi_latch: u8,
     /// 当前指令起始 PC（run_line 步进前刷新；WramWrite 归属用）。
     op_pc: &'a std::cell::Cell<u32>,
+    /// 当前指令起始时刻（68k 周期计数；ADR-0037 YM busy 时戳用）。
+    now: std::cell::Cell<u64>,
     /// WRAM 写监视区间（偏移口径；None = 关闭）。
     wram_watch: Option<(u16, u16)>,
     /// 68k 读 $A01F2A 监视（P10 观测插桩；None = 关闭）。
@@ -611,9 +617,9 @@ impl BusParts<'_> {
             0xA00000..=0xBFFFFF => {
                 let sub = a & 0xFFFF;
                 if sub == 0x4000 {
-                    // YM2612 状态口（68k 直写辅助 TST.B (A0) 依赖 busy=0，
-                    // ADR-0006；timer 位真实呈现）
-                    self.ym.status_read()
+                    // YM2612 状态口（68k 直写辅助 TST.B (A0) 忙等待：
+                    // busy 位按 ADR-0037 GPGX 模型呈现；timer 位真实呈现）
+                    self.ym.status_read_at(self.now.get())
                 } else {
                     let v = self.z80.read8(sub);
                     if sub == 0x1F2A {
@@ -696,11 +702,15 @@ impl BusParts<'_> {
                     // YM2612 内存映射口（68k 直写回退路径，ADR-0006 延伸）
                     0x4000 => self.ym.latch68k[0] = val,
                     0x4001 => {
+                        let now = self.now.get();
+                        self.ym.note_data_write(now);
                         self.ym.stat.w68k_writes += 1;
                         self.ym.reg_write(0, self.ym.latch68k[0], val)
                     }
                     0x4002 => self.ym.latch68k[1] = val,
                     0x4003 => {
+                        let now = self.now.get();
+                        self.ym.note_data_write(now);
                         self.ym.stat.w68k_writes += 1;
                         self.ym.reg_write(1, self.ym.latch68k[1], val)
                     }
@@ -861,6 +871,7 @@ mod tests {
                 trace: &mut trace,
                 ctrl_hi_latch: 0,
                 op_pc: &op_pc_cell,
+                now: std::cell::Cell::new(0),
                 wram_watch: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
@@ -921,6 +932,7 @@ mod tests {
                 trace: &mut trace,
                 ctrl_hi_latch: 0,
                 op_pc: &op_pc_cell,
+                now: std::cell::Cell::new(0),
                 wram_watch: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
@@ -954,6 +966,7 @@ mod tests {
                 trace: &mut trace,
                 ctrl_hi_latch: 0,
                 op_pc: &op_pc_cell,
+                now: std::cell::Cell::new(0),
                 wram_watch: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
@@ -980,6 +993,7 @@ mod tests {
                 trace: &mut trace,
                 ctrl_hi_latch: 0,
                 op_pc: &op_pc_cell,
+                now: std::cell::Cell::new(0),
                 wram_watch: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
@@ -1005,6 +1019,7 @@ mod tests {
                 trace: &mut trace,
                 ctrl_hi_latch: 0,
                 op_pc: &op_pc_cell,
+                now: std::cell::Cell::new(0),
                 wram_watch: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
@@ -1024,6 +1039,7 @@ mod tests {
                 trace: &mut trace,
                 ctrl_hi_latch: 0,
                 op_pc: &op_pc_cell,
+                now: std::cell::Cell::new(0),
                 wram_watch: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
@@ -1083,6 +1099,7 @@ mod tests {
                 trace: &mut trace,
                 ctrl_hi_latch: 0,
                 op_pc: &op_pc_cell,
+                now: std::cell::Cell::new(0),
                 wram_watch: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,
@@ -1099,7 +1116,46 @@ mod tests {
         assert_eq!(sys.ym.regs[0][0x22], 0x08);
         assert_eq!(sys.ym.regs[1][0x30], 0x7F);
         assert_eq!(sys.ym.stat.reg_writes, 2);
-        assert_eq!(status & 0x80, 0);
+        // ADR-0037：数据口写后 busy 立即置位（窗口 = 192 周期）
+        assert_eq!(status & 0x80, 0x80, "数据口写后 busy 应置位");
+        // 时戳推进到窗口结束后 busy 清除（地址口写不置 busy）
+        let mut status2 = 0u8;
+        {
+            let System {
+                cpu: _,
+                vdp,
+                z80,
+                ym,
+                io,
+                rom,
+                wram,
+                low_ram,
+                ..
+            } = &mut sys;
+            let mut trace: Option<Box<dyn FnMut(&SystemTraceEvent)>> = None;
+            let op_pc_cell = std::cell::Cell::new(0u32);
+            let mut no_watch_r: Option<Box<dyn FnMut(u32, u8)>> = None;
+            let mut no_watch_w: Option<Box<dyn FnMut(u32, u8)>> = None;
+            let now_cell = std::cell::Cell::new(192u64);
+            let mut parts = BusParts {
+                vdp,
+                z80,
+                ym,
+                io,
+                rom,
+                wram,
+                low_ram,
+                trace: &mut trace,
+                ctrl_hi_latch: 0,
+                op_pc: &op_pc_cell,
+                now: now_cell,
+                wram_watch: None,
+                a01f2a_read_watch: &mut no_watch_r,
+                a01f2a_write_watch: &mut no_watch_w,
+            };
+            status2 = parts.bus_read8(0xA04000);
+        }
+        assert_eq!(status2 & 0x80, 0, "窗口结束后 busy 应清除");
     }
 
     /// 回归：YM2612 状态口（经总线）读必须 ready，否则 68k 直写辅助死等。
@@ -1136,6 +1192,7 @@ mod tests {
                 trace: &mut trace,
                 ctrl_hi_latch: 0,
                 op_pc: &op_pc_cell,
+                now: std::cell::Cell::new(0),
                 wram_watch: None,
                 a01f2a_read_watch: &mut no_watch_r,
                 a01f2a_write_watch: &mut no_watch_w,

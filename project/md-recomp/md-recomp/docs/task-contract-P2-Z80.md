@@ -53,9 +53,11 @@ pub 字段 `ram/bank/busreq/reset_line`（bus.rs/system.rs/frame.rs/main.rs 依�
 - 寄存器文件 bank0/bank1（含通道/运算符寄存器、LFO、DAC），纯存储级
 - Timer A/B：load/enable/counter/overflow 标志；溢出 → 置 status bit0/bit1，
   并驱动 Z80 INT 线（YM2612 IRQ → Z80 INT，真机连线）
-- status 读（$4000 读口）：bit7 busy 恒 0（ADR-0006 延伸：确定性优先，
-  不模拟写后短暂 busy 窗口），timer 溢出位真实呈现；读 status 不自动清 timer 标志
-  （由驱动写 $27/重载清除——按真实 YM 语义：读 status 清溢出标志位）
+- status 读（$4000 读口）：bit7 busy 按 GPGX MAME OPN2 模型（ADR-0037）：
+  **数据口写后保持 32 个 YM 采样周期 = 192 个 68k 周期**（写入时向上取整
+  到 6 周期边界），地址口写不置位；timer 溢出位真实呈现；读 status 不自动
+  清 timer 标志（由驱动写 $27/重载清除——按真实 YM 语义：读 status 清溢出
+  标志位）。Z80 侧写暂不置 busy（驱动不读状态口，见 ADR-0037 §四）
 - 统计：`stat.reg_writes` 计数（诊断）
 
 ### 3. PSG 模型（新文件 `crates/md-runtime/src/psg.rs`）

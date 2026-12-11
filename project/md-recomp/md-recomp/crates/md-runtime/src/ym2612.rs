@@ -4,13 +4,22 @@
 //! YM2612 内存映射于 Z80 $4000-$4003（$4000 addr0 / $4001 data0 /
 //! $4002 addr1 / $4003 data1）。
 //!
-//! busy 位（bit7）恒 0（ADR-0006 延伸：确定性优先，不模拟写后短暂 busy）。
-//! Timer A/B 计数率取近似常数（ADR-0015：确定性 > 精度，Phase 2.4 波形
-//! 比对前如需精确节拍再升级）。
+//! busy 位（bit7）：按 GPGX MAME OPN2 模型（ADR-0037）——**数据口写**
+//! （$4001/$4003 / $A04001/$A04003）后 busy 保持 32 个 YM 采样周期。
+//! GPGX sound.c：`fm_cycles_busy = (((cycles + 41) / 42) + 32) * 42`
+//! （主时钟周期，YM2612_CLOCK_RATIO = 7*6 = 42）；1 68k 周期 = 7 主时钟
+//! → busy 窗口 = 32*42/7 = **192 个 68k 周期**，向上取整到 6 周期边界。
+//! 地址口写不置 busy（GPGX 同：`if (a & 1)` 才设 busy）。busy 只影响状态读，
+//! 不影响寄存器/timer 语义。Timer A/B 计数率取近似常数（ADR-0015）。
 
 pub const YM_STATUS_BUSY: u8 = 0x80;
 pub const YM_STATUS_TIMA_OVF: u8 = 0x01;
 pub const YM_STATUS_TIMB_OVF: u8 = 0x02;
+
+/// busy 窗口长度（68k 周期）：32 个 YM 采样周期 × 42 主时钟 / 7。
+pub const YM_BUSY_68K_CYCLES: u64 = 192;
+/// GPGX YM2612 采样周期 = 42 主时钟 = 6 个 68k 周期。
+const YM_CLOCK_RATIO_68K: u64 = 6;
 
 /// Timer A 每 tick 的 Z80 周期数（近似）。
 const TIMA_CYCLES: u32 = 64;
@@ -33,6 +42,8 @@ pub struct Ym2612 {
     int_line: bool,
     /// 68k 侧直写地址锁存（$A04000 addr0 / $A04002 addr1）
     pub latch68k: [u8; 2],
+    /// busy 窗口结束时刻（68k 周期计数；0 = 不忙）。数据口写时更新。
+    busy_until: u64,
     pub stat: YmStat,
 }
 
@@ -61,6 +72,7 @@ impl Default for Ym2612 {
             tb_div: 0,
             int_line: false,
             latch68k: [0; 2],
+            busy_until: 0,
             stat: YmStat::default(),
         }
     }
@@ -81,6 +93,7 @@ impl Ym2612 {
         self.tb_div = 0;
         self.int_line = false;
         self.latch68k = [0; 2];
+        self.busy_until = 0;
         self.stat.reg_writes = 0;
         self.stat.w68k_writes = 0;
         self.stat.z80_writes = 0;
@@ -123,8 +136,10 @@ impl Ym2612 {
         self.timer_b = self.regs[0][0x26];
     }
 
-    /// 状态读（$4000 读口）。busy 恒 0；溢出位真实呈现；读不清除溢出标志
+    /// 状态读（$4000 读口）：溢出位真实呈现；读不清除溢出标志
     /// （真机语义：标志 latch，由 $27 写 load 位清除）。
+    /// 注意：此方法不含 busy 位（供 Z80 侧无时戳调用）；68k 侧读用
+    /// [`status_read_at`] 带 68k 周期时戳。
     pub fn status_read(&mut self) -> u8 {
         let mut s = 0u8;
         if self.ovf_a {
@@ -134,6 +149,37 @@ impl Ym2612 {
             s |= YM_STATUS_TIMB_OVF;
         }
         s
+    }
+
+    /// 数据口写后置 busy（ADR-0037，GPGX MAME OPN2 模型）。
+    ///
+    /// `now` = 写入时刻的 68k 周期计数（system 总周期 + 行内周期）。
+    /// GPGX: `fm_cycles_busy = (((cycles + 41) / 42) + 32) * 42`（主时钟），
+    /// 换算为 68k 周期 = 向上取整到 6 周期边界 + 32*6 = 192。
+    pub fn note_data_write(&mut self, now: u64) {
+        self.busy_until = ((now + YM_CLOCK_RATIO_68K - 1) / YM_CLOCK_RATIO_68K + 32)
+            * YM_CLOCK_RATIO_68K;
+    }
+
+    /// 带时戳状态读（68k 侧 $A04000/$A04002 读）：busy 位按
+    /// `now < busy_until` 呈现（ADR-0037）。
+    pub fn status_read_at(&self, now: u64) -> u8 {
+        let mut s = 0u8;
+        if self.ovf_a {
+            s |= YM_STATUS_TIMA_OVF;
+        }
+        if self.ovf_b {
+            s |= YM_STATUS_TIMB_OVF;
+        }
+        if now < self.busy_until {
+            s |= YM_STATUS_BUSY;
+        }
+        s
+    }
+
+    /// busy 窗口结束时刻（诊断/测试用）。
+    pub fn busy_until(&self) -> u64 {
+        self.busy_until
     }
 
     fn update_int(&mut self) {
@@ -231,12 +277,30 @@ impl Ym2612 {
 mod tests {
     use super::*;
 
-    /// 回归：busy 位恒 0（M1 缺陷 2.1 对应，Z80 驱动等待环依赖）。
+    /// 回归（ADR-0037）：数据口写后 busy 置位 192 个 68k 周期，
+    /// 地址口写不置 busy；窗口结束后 busy 清除。
     #[test]
-    fn test_ym_status_busy_clear() {
+    fn test_ym_status_busy_window() {
         let mut y = Ym2612::new();
-        y.reg_write(0, 0x27, 0x00);
+        // 初始不忙
+        assert_eq!(y.status_read_at(0) & YM_STATUS_BUSY, 0);
+        // 数据口写 @100 → busy 至少到 100+192
+        y.note_data_write(100);
+        assert!(y.status_read_at(100) & YM_STATUS_BUSY != 0);
+        assert!(y.status_read_at(291) & YM_STATUS_BUSY != 0);
+        // 边界：GPGX 公式 ((100+5)/6+32)*6 = (17+32)*6 = 294
+        assert_eq!(y.busy_until(), 294);
+        assert!(y.status_read_at(293) & YM_STATUS_BUSY != 0);
+        assert_eq!(y.status_read_at(294) & YM_STATUS_BUSY, 0);
+        // Z80 侧无时戳读不含 busy（供驱动侧使用）
         assert_eq!(y.status_read() & YM_STATUS_BUSY, 0);
+        // 数据口写刷新窗口（取整边界）
+        y.note_data_write(295);
+        assert_eq!(y.busy_until(), ((295 + 5) / 6 + 32) * 6);
+        // reset 清除
+        y.reset();
+        assert_eq!(y.busy_until(), 0);
+        assert_eq!(y.status_read_at(0) & YM_STATUS_BUSY, 0);
     }
 
     /// Timer B 溢出 → status bit1 + INT 线（IRQ 使能时）。
