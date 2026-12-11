@@ -131,6 +131,7 @@ fn main() {
             }
             TraceKind::VdpDataWrite => {}
             TraceKind::MailboxWrite => {}
+            TraceKind::HvRead => {} // P19d 纯诊断事件，平台壳不消费
         }));
         let _ = &mut instr_since_print;
     }
