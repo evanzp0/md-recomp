@@ -55,6 +55,10 @@ pub enum TraceKind {
     /// pc = 写者指令起始 PC。P19c 任务 2 写者定位用（纯诊断事件，不影
     /// 响仿真；addr 顶层恒 $A00000，子地址 = addr & 0xFFFF）。
     MailboxWrite,
+    /// 68k 读 VDP HV 区（$C00008-$C0000F 逐字节）：addr = 字节地址，
+    /// value = 返回字节，pc = 读者指令起始 PC。P19d HV 读普查用
+    /// （纯诊断事件，不影响仿真；引擎字读 = 两次字节读 → 两条事件）。
+    HvRead,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -700,12 +704,11 @@ impl BusParts<'_> {
                     }
                     4 | 5 => {
                         let v = self.vdp.hv_counter_read(self.line_cycle_hint());
-                        if hi {
-                            self.vdp.hv_latch = v;
-                            (v >> 8) as u8
-                        } else {
-                            self.vdp.hv_latch as u8
-                        }
+                        let byte = if hi { (v >> 8) as u8 } else { v as u8 };
+                        // P19d 纯诊断：HV 区读事件（addr=字节地址，value=返回
+                        // 字节，pc=读者指令起始 PC），不影响仿真状态。
+                        self.emit_pc(TraceKind::HvRead, a, byte as u32);
+                        byte
                     }
                     _ => 0x00,
                 }
