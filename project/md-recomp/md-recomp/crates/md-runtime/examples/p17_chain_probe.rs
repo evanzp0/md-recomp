@@ -6,7 +6,8 @@
 //!   轮询、$38B70/$38BE0 忙路径释放）—— cpu.cycles 指令起始时戳；
 //! - $A01F2A 读钩子（镜像 R_A01F2A）：值 + pc；
 //! - Z80 RAM 写钩子（$1F2A/$1FFD/$1FFE/$1FFF/$1F87）：Z80 侧写者；
-//! - WRAM 写监视 $F50E-$F516（wram_watch → WramWrite 事件）。
+//! - WRAM 写监视 $F500-$F5FF（P19f 扩范围：原 $F50E-$F517 不含 $F501
+//!   停止任务写点，扩为全段以收口任务 5；wram_watch → WramWrite 事件）。
 //! 输出 CSV：seq,frame,line,cyc,kind,info（仅 frame>=fmin 记录）。
 //!
 //! 用法: p17_chain_probe <rom> <frames> <fmin> <out_csv>
@@ -128,8 +129,8 @@ fn main() {
         }));
     }
 
-    // 4) WRAM 写监视（$F50E-$F516）
-    sys.wram_watch = Some((0xF50E, 0xF517));
+    // 4) WRAM 写监视（P19f：$F500-$F5FF 全段；P17-P19e 为 $F50E-$F517）
+    sys.wram_watch = Some((0xF500, 0xF5FF));
     {
         let w = Rc::clone(&w);
         let seq = Rc::clone(&seq);

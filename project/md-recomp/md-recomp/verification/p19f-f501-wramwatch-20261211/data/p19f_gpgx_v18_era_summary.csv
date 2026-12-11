@@ -1,0 +1,4 @@
+era,lo,hi,frames_total,f501_frames,f501_cov,c1_frames,idle_shape_frames
+boot-相位B,8,799,792,444,56.1%,1,55
+相位C,800,1000,201,201,100.0%,0,201
+相位D/E,1001,1799,799,773,96.7%,0,799

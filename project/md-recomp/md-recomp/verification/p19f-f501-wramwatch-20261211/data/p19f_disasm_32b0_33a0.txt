@@ -1,0 +1,50 @@
+0032B0: 4241         clr.w d1
+0032B2: 243cc0000000 move.l #$c0000000, d2
+0032B8: 41f900c00004 lea.l $c00004.l, a0
+0032BE: 43f900c00000 lea.l $c00000.l, a1
+0032C4: 3080         move.w d0, (a0)
+0032C6: 2082         move.l d2, (a0)
+0032C8: 3281         move.w d1, (a1)
+0032CA: 4eb9000032d6 jsr $32d6.l
+0032D0: 4cdf3fff     movem.l (a7)+, d0-d7/a0-a5
+0032D4: 4e73         rte 
+0032D6: 4a78f50e     tst.w $f50e.w
+0032DA: 6a38         bpl.b $3314
+0032DC: 08f80006f50e bset.b #$6, $f50e.w
+0032E2: 08f9000000a11100 bset.b #$0, $a11100.l
+0032EA: 66f6         bne.b $32e2
+0032EC: 13fc000000a01fff move.b #$0, $a01fff.l
+0032F4: 0c3800fff807 cmpi.b #$ff, $f807.w
+0032FA: 6700000c     beq.w $3308
+0032FE: 08b9000000a11100 bclr.b #$0, $a11100.l
+003306: 67f6         beq.b $32fe
+003308: 08b80000f50e bclr.b #$0, $f50e.w
+00330E: 027cf8ff     andi.w #$f8ff, sr
+003312: 4e75         rts 
+003314: 08f80007f50e bset.b #$7, $f50e.w
+00331A: 08b80006f50e bclr.b #$6, $f50e.w
+003320: 027cf8ff     andi.w #$f8ff, sr
+003324: 4eb900000654 jsr $654.l
+00332A: 007c0700     ori.w #$700, sr
+00332E: 08f9000000a11100 bset.b #$0, $a11100.l
+003336: 66f6         bne.b $332e
+003338: 13fc000000a01fff move.b #$0, $a01fff.l
+003340: 0c3800fff807 cmpi.b #$ff, $f807.w
+003346: 6700000c     beq.w $3354
+00334A: 08b9000000a11100 bclr.b #$0, $a11100.l
+003352: 67f6         beq.b $334a
+003354: 08b80000f50e bclr.b #$0, $f50e.w
+00335A: 027cf8ff     andi.w #$f8ff, sr
+00335E: 4eb900003a2e jsr $3a2e.l
+003364: 08380000f500 btst.b #$0, $f500.w
+00336A: 6724         beq.b $3390
+00336C: 4eb90000233c jsr $233c.l
+003372: 4eb9000004e0 jsr $4e0.l
+003378: 4eb900001232 jsr $1232.l
+00337E: 4eb900000d24 jsr $d24.l
+003384: 4eb900000b5a jsr $b5a.l
+00338A: 4eb900000c80 jsr $c80.l
+003390: 08b80007f50e bclr.b #$7, $f50e.w
+003396: 4e75         rts 
+003398: 41f8ff00     lea.l $ff00.w, a0
+00339C: 303c000f     move.w #$f, d0
