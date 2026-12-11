@@ -90,10 +90,14 @@ pub struct System {
     /// H-int 计数器（GPGX h_counter 同源模型，ADR-0027；0 = 触发并重载）。
     pub h_counter: i32,
     ctrl_hi_latch: u8,
-    /// Z80 周期债务累加器（单位：68k 周期，ADR-0019）。每条 68k 指令
-    /// 后累加，按 228/488 时钟比折算为 Z80 预算消费，余量跨行保留，
-    /// 保证长期时钟比守恒（确定性，无浮点）。
-    z80_debt: u64,
+    /// Z80 周期债务累加器（单位：**主时钟周期**，ADR-0019 + ADR-0040）。
+    /// 每条 68k 指令后累加 c×7（1 68k 周期 = 7 主时钟），预算 = 债务/15
+    /// （1 Z80 周期 = 15 主时钟），实际消费按 spent×15 精确回扣，允许
+    /// 负值（透支结转）：对齐 GPGX 的绝对 deadline 记账（cz80 的
+    /// Z80.cycles 累加器，透支跨行结转、绝不豁免）。旧实现把透支
+    /// saturating_sub 豁免，轮询密集段 Z80 实测 2.44 倍超速（P19a）。
+    /// 长期时钟比守恒：z80 周期 = 68k 周期 × 7/15（=228/488），确定性，无浮点。
+    z80_debt: i64,
     pending_hash: Option<FrameHash>,
     pub trace: Option<Box<dyn FnMut(&SystemTraceEvent)>>,
     /// 帧界观测回调（md-game --oracle-csv 逐帧导出）：每帧在帧界
@@ -113,6 +117,11 @@ pub struct System {
     /// 跨行 DMA 停摆债务（ADR-0029）：当行预算不足以在本行内消费完
     /// DMA 停摆周期时结转至后续行；68k 停摆期间 VDP/中断照常推进。
     stall_debt: u32,
+    /// 68k 行末超射结转（ADR-0040）：末条指令跨行边界的超出周期。
+    /// GPGX 的 m68k_run 为绝对 deadline 记账（超出自动占用下一行
+    /// 预算）；本字段使下一行从超射处起跑，长期每行供给精确 = 488
+    /// 周期（总 cycle 计数器同步不再虚高）。硬复位清零。
+    line_carry: u32,
     /// ADR-0033：被 V-int 暂时压制的挂起 H-int。真机中断控制器语义：
     /// H-int pending 是独立标志（VDP HINT pending，应答才清），V-int
     /// 断言时 68k 先取级别 6，rte 后级别 4 仍挂起被取。旧实现单槽
@@ -151,6 +160,7 @@ impl System {
             a01f2a_read_watch: None,
             a01f2a_write_watch: None,
             stall_debt: 0,
+            line_carry: 0,
             hint_pending_deferred: false,
         };
         sys.hard_reset();
@@ -184,6 +194,8 @@ impl System {
         self.frame = 0;
         self.h_counter = 0;
         self.z80_debt = 0;
+        self.stall_debt = 0;
+        self.line_carry = 0;
         self.pending_hash = None;
     }
 
@@ -294,20 +306,22 @@ impl System {
         }
 
         // CPU 执行至行末。借用拆分：cpu 与总线部件分别可变借用。
-        let mut line_cycle = 0u32;
+        // ADR-0040：上一行末条指令的超射结转（line_carry）作为本行
+        // 起始周期 —— 长期每行 68k 供给精确 = 488 周期（对齐 GPGX
+        // m68k_run 绝对 deadline 记账）。
+        let carry = self.line_carry;
+        let mut line_cycle = carry;
         // ADR-0029：跨行 DMA 停摆债务先行消费（VDP/中断照常推进，68k 不执行）。
         // 整行停摆时 Z80 预算一次性结算（等价 halted 分支口径，ADR-0019）。
         if self.stall_debt > 0 {
             let take = self.stall_debt.min(CYCLES_PER_LINE);
             self.stall_debt -= take;
-            let mut z80_debt = self.z80_debt + take as u64;
+            let mut z80_debt = self.z80_debt + take as i64 * 7;
             if take >= CYCLES_PER_LINE {
-                let budget =
-                    ((z80_debt * Z80_CYCLES_PER_LINE as u64) / CYCLES_PER_LINE as u64) as u32;
+                // ADR-0040：预算 = 债务/15 向下取整（主时钟→Z80 周期），
+                // 消费按 spent×15 精确回扣，透支转负债务结转。
+                let budget = (z80_debt.max(0) / 15) as u32;
                 if budget > 0 && !self.z80.reset_line && !self.z80.busreq {
-                    let used_68k = (budget as u64 * CYCLES_PER_LINE as u64)
-                        / Z80_CYCLES_PER_LINE as u64;
-                    z80_debt -= used_68k;
                     let mut zbus = Z80BusParts {
                         rom: &self.rom,
                         ym: &mut self.ym,
@@ -317,21 +331,17 @@ impl System {
                     // ADR-0031：burst 后使挂起的 busreq 授予生效（下一
                     // burst 起冻结）。
                     self.z80.apply_busreq_pending();
-                    if spent > budget {
-                        let over = (spent - budget) as u64;
-                        let over_68k = (over * CYCLES_PER_LINE as u64
-                            + Z80_CYCLES_PER_LINE as u64
-                            - 1)
-                            / Z80_CYCLES_PER_LINE as u64;
-                        z80_debt = z80_debt.saturating_sub(over_68k);
-                    }
+                    z80_debt -= spent as i64 * 15;
                 }
                 self.z80_debt = z80_debt;
                 self.finish_line(CYCLES_PER_LINE);
+                // 全停摆行 68k 不执行，超射结转保留至下一可执行行。
+                self.line_carry = carry;
                 return;
             }
+            // 部分停摆：停摆段 + 超射共同占用行首，68k 从剩余处起跑。
+            line_cycle = take + carry;
             self.z80_debt = z80_debt;
-            line_cycle = take;
         }
         let op_pc_cell = std::cell::Cell::new(0u32);
         {
@@ -387,7 +397,7 @@ impl System {
                 parts.vdp.dma_stall_pending = 0;
                 if d > 0 {
                     line_cycle += d;
-                    z80_debt += d as u64;
+                    z80_debt += d as i64 * 7;
                     if line_cycle > CYCLES_PER_LINE {
                         self.stall_debt += line_cycle - CYCLES_PER_LINE;
                         line_cycle = CYCLES_PER_LINE;
@@ -400,32 +410,34 @@ impl System {
                     // 68k 停摆至行末（STOP/idle）：剩余行周期计入 Z80 债务
                     // —— 真机 68k 停摆时 Z80 独占主时钟（ADR-0019）。
                     if !parts.z80.busreq {
-                        z80_debt += (CYCLES_PER_LINE - line_cycle) as u64;
+                        z80_debt += (CYCLES_PER_LINE - line_cycle) as i64 * 7;
                     }
                     line_cycle = CYCLES_PER_LINE;
                 } else if !parts.z80.busreq {
                     // ADR-0039（P17）：busreq 授予期间 Z80 时钟停摆，不积账。
                     // 真机/GPGX 语义：授予期 Z80 周期按空转消费（GPGX
-                    // z80_run 直接消费全部周期为 idle），释放后从冻结点
-                    // 继续、无欠账补跑。旧实现（ADR-0019 偶然行为）授予期
-                    // 照常累积债务，释放窗口内以数倍速率补跑 → Z80 总在
-                    // 释放窗口冲到下一个 $1F2A=40 写点被冻结 → 68k 轮询
+                    // zstate==2 时 z80_run 不调用、deadline 冻结），释放后
+                    // 从冻结点继续、无欠账补跑。旧实现（ADR-0019 偶然行为）
+                    // 授予期照常累积债务，释放窗口内以数倍速率补跑 → Z80
+                    // 总在释放窗口冲到下一个 $1F2A=40 写点被冻结 → 68k 轮询
                     // 相位锁定抓到忙标志 → 大编程链路每笔写多 0.5-1 次
                     // 忙轮（实测 1.5 次/笔），链闭合 372 行 vs GPGX 262 行。
-                    z80_debt += c as u64;
+                    z80_debt += c as i64 * 7;
                 }
                 // ADR-0019：Z80 指令边界交织执行。每条 68k 指令后把累积
-                // 周期按 228/488 时钟比折算为 Z80 预算；reset/busreq 状态
-                // 由 68k 侧写入（$A11200/$A11100）在本指令边界即时生效，
-                // release 窗口内 Z80 由此获得执行机会（原"行末批量执行"
-                // 模型窗口 < 1 扫描线导致 Z80 永不执行，GPGX oracle
-                // f1-f8/f743-744 行为无法复现 —— P2 报告根因二）。
-                let budget =
-                    ((z80_debt * Z80_CYCLES_PER_LINE as u64) / CYCLES_PER_LINE as u64) as u32;
+                // 主时钟债务按 /15 折算为 Z80 预算（1 Z80 周期 = 15 主时钟
+                // = 228/488 × 7）；reset/busreq 状态由 68k 侧写入
+                // （$A11200/$A11100）在本指令边界即时生效，release 窗口内
+                // Z80 由此获得执行机会（原"行末批量执行"模型窗口 < 1 扫描
+                // 线导致 Z80 永不执行，GPGX oracle f1-f8/f743-744 行为无法
+                // 复现 —— P2 报告根因二）。
+                // ADR-0040（P19a）：消费按 spent×15 精确回扣，允许负债务
+                // —— 对齐 GPGX cz80 绝对 deadline 记账（透支跨行结转）。
+                // 旧实现把透支 saturating_sub 豁免 → 轮询密集段 Z80 实测
+                // 2.44 倍超速（每 68k 指令透支一条 13 周期 Z80 指令的
+                // 场景下 z80:68k = 27:11 而非 228:488）。
+                let budget = (z80_debt.max(0) / 15) as u32;
                 if budget > 0 && !parts.z80.reset_line && !parts.z80.busreq {
-                    let used_68k = (budget as u64 * CYCLES_PER_LINE as u64)
-                        / Z80_CYCLES_PER_LINE as u64;
-                    z80_debt -= used_68k;
                     let mut zbus = Z80BusParts {
                         rom: &*parts.rom,
                         ym: &mut *parts.ym,
@@ -435,16 +447,7 @@ impl System {
                     // ADR-0031：burst 后使挂起的 busreq 授予生效（下一
                     // burst 起冻结；boot 握手 $38A88 自旋由此多转一圈）。
                     parts.z80.apply_busreq_pending();
-                    if spent > budget {
-                        // 单条 Z80 指令透支（如块指令原子执行）：折回 68k
-                        // 周期从债务扣除，防累积漂移（ADR-0015 确定性口径）。
-                        let over = (spent - budget) as u64;
-                        let over_68k = (over * CYCLES_PER_LINE as u64
-                            + Z80_CYCLES_PER_LINE as u64
-                            - 1)
-                            / Z80_CYCLES_PER_LINE as u64;
-                        z80_debt = z80_debt.saturating_sub(over_68k);
-                    }
+                    z80_debt -= spent as i64 * 15;
                 }
             }
             self.ctrl_hi_latch = parts.ctrl_hi_latch;
@@ -455,9 +458,13 @@ impl System {
     }
 
     /// 行末收尾：行周期/总周期记账、行推进、YM tick、帧界哈希采集。
+    /// ADR-0040：行壁钟恒为 488 周期；末条指令跨行超射（line_cycle
+    /// 超出 488 的部分）结转至下一行（下一行从超射处起跑），总 cycle
+    /// 计数器不再虚高。
     fn finish_line(&mut self, line_cycle: u32) {
         self.line_cycle = line_cycle;
-        self.cycle += line_cycle as u64;
+        self.line_carry = line_cycle.saturating_sub(CYCLES_PER_LINE);
+        self.cycle += CYCLES_PER_LINE as u64;
 
         // 行推进
         self.line += 1;
@@ -492,8 +499,9 @@ impl System {
         }
     }
 
-    /// Z80 周期债务当前值（诊断观测用，ADR-0019 交织模型状态）。
-    pub fn z80_debt(&self) -> u64 {
+    /// Z80 周期债务当前值（诊断观测用，ADR-0019/0040 交织模型状态；
+    /// 单位：主时钟周期，可为负 = 透支结转中）。
+    pub fn z80_debt(&self) -> i64 {
         self.z80_debt
     }
 
