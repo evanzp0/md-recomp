@@ -1,0 +1,11 @@
+item,engine,gpgx,era_offset(eng-gpg)
+GPGX busy 唯一帧(链首轮),ENG f738,GPGX f744,-6
+门字节 01（$74 受理）,ENG f794,GPGX f799,-5
+门字节 81 首写（$79 #1，占位开始）,ENG f801,GPGX f805 $77#1→01（无 81）,-4
+首个隔帧碰撞 busy 帧,ENG f846,GPGX f850-851 无 busy（全程 idle）,-4
+$77 压制窗,ENG f847-f1196（引擎侧 $77 被压制）,GPGX f805/f841/f1748 仅 3 笔,-4
+隔帧碰撞段,ENG f846-f1196（176 busy 全偶帧）,GPGX 无,-4
+$79 重派发末笔,ENG f1193,GPGX -,-4
+末碰撞帧,ENG f1196,GPGX -,-4
+门字节 81 保持窗结束（下一位写 =C1）,ENG f1457（末帧 81）,GPGX f1264 C1（037F90 $4C）,194
+相位 D/E 门字节 C1 锚,ENG f1458,GPGX f1264,194

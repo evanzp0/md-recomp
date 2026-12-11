@@ -1,0 +1,9 @@
+side,era,pairs,lat_min,lat_med,lat_mean,lat_max,cross_frame,contaminated40
+ENG,A_chain-start(f738-799),61,37,185,143.0,269,41,1
+ENG,B_steady-pre(f800-845),32,246,254,259.0,316,32,14
+ENG,C_collision(f846-1196),175,267,323,335.7,431,175,175
+ENG,D_post(f1197-1799),593,37,170,176.0,311,573,9
+GPGX,A_chain-start(f738-799),55,262,262,262,262,55,0
+GPGX,B_steady-pre(f800-845),46,262,262,262,262,46,0
+GPGX,C_collision(f846-1196),351,262,262,262,262,351,0
+GPGX,D_post(f1197-1799),602,262,262,262,262,602,0

@@ -1,0 +1,26 @@
+side,frame,prev,new,note
+ENG,2,,00,
+ENG,794,00,01,
+ENG,801,01,81,
+ENG,1458,81,C1,
+ENG,1536,C1,01,
+ENG,1646,01,41,
+GPGX,744,,00,
+GPGX,799,00,01,
+GPGX,896,01,41,
+GPGX,996,41,00,
+GPGX,1264,00,C1,
+GPGX,1342,C1,01,
+GPGX,1452,01,41,
+GPGX,1500,41,00,
+GPGX,1679,00,01,
+GPGX,1734,01,C1,
+GPGX,1748,C1,01,
+GPGX,829,-,-,z1ffc&z1ffd=00 通道完成帧(06F5)
+GPGX,865,-,-,z1ffc&z1ffd=00 通道完成帧(06F5)
+GPGX,985,-,-,z1ffc&z1ffd=00 通道完成帧(06F5)
+GPGX,1068,-,-,z1ffc&z1ffd=00 通道完成帧(06F5)
+GPGX,1496,-,-,z1ffc&z1ffd=00 通道完成帧(06F5)
+GPGX,1544,-,-,z1ffc&z1ffd=00 通道完成帧(06F5)
+GPGX,1656,-,-,z1ffc&z1ffd=00 通道完成帧(06F5)
+GPGX,1693,-,-,z1ffc&z1ffd=00 通道完成帧(06F5)
