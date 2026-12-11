@@ -1,21 +1,20 @@
 # handoff.md — md-recomp 任务交接文档
 
-> 生成日期：2026-12-11（**第二十二轮·v14 Z80 域钩失效根因钉死 + v15 发布轮**：
-> 用户实测 v14 发现 6 个 Z80 RAM 域写钩注册全部失败（"Z80 RAM is not
-> an available scope for Genplus-gx"）。BizHawk gpgx64 源码级钉死：核心
-> 回调 scope 白名单仅 "M68K BUS"（GPGX_IDebuggable.cs:70
-> `_memoryCallbacks = new(["M68K BUS"])`，且 Exec/Read/Write 三路派发
-> scope 恒为 "M68K BUS"，Z80 访存无埋点），与 BizHawk 版本/脚本无关——
-> **任何版本都注册不上 Z80 域回调**；而 peekb 直读 Z80 RAM 域不受影响
-> （v14 帧采样/快照全正常即为证）。v15 已发布 = v14 全部 43 个
-> M68K BUS 钩子原样保留 + 启动时探测 Z80 域回调可用性（仅 1 次探测）
-> + 不可用自动降级为逐采样变化检测（VS/VE 双采样，事件 pc='P' 标记，
-> frames 末尾新增 6 列 z*_chg），未来核心支持时自动升回真回调。
-> lupa 桩环境 POLL/CB 双路径冒烟测试全部通过。**P18 主任务不变 =
-> 链首 +8 / 链尾 +26 标定（改用 v15 dump）+ ready ≥90% 攻坚；Z80 侧
-> 时序口径从逐访问降为逐采样（帧级粒度、写下界），见 §5.0**。
-> P17 结论（链 299 行、写相位/bit6 对齐）与 ADR-0039（accepted）
-> 全部保持。ADR-0037 保持；ADR-0031 保持。
+> 生成日期：2026-12-11（**第二十三轮·P18 链结构同构解码 + 时钟 -10 精标
+> + v16 HV 锚定脚本发布**：用户回传 v15（z80cb=N POLL 确认）与 v13
+> dump。本轮以引擎指令级轨迹 ×5 窗口 + ROM 反汇编完成**链结构两侧完全
+> 同构解码**（开链 V-int→嵌套 H-int#1→pad+VM 调用→队列清空→装载→
+> H-int#2 仅 bootstrap→主上下文 VM 大编程→嵌套闭链 V-int→VM 任务表→
+> 停止任务→$2F6E），全部关键 pc 两侧一致；P17"链首 ~47 行"证伪（循环
+> 倒推值），引擎链首实测 55-56 行；剩余 +37 = 大编程末笔行位差 ~10 +
+> 闭链 V-int 内 VM 任务表工作量差 ~26；时钟双锚精标 -3/-10（fill 假说
+> 否证，头号嫌疑 YM Timer 速率/Z80 预算，本轮零引擎语义改动）；ready
+> 帧级口径饱和确认（口径改引擎锚定式）；VRAM 比对 VSRAM 0 差异/
+> CRAM 3-7B/VRAM 11→48% 递增分歧（2.2 关卡未就绪）。**P19 主前置 =
+> v16 dump（HV 锚定）**：`bizhawk_p17_z80rhythm_v16.lua` 已随包（v15
+> 全钩保留 + events/frames hv 列 + md_diag_v16_hv.csv + 自适应降级，
+> lupa 桩冒烟全过）。回归：cargo test 全绿（4+1+91+1），golden 第九次
+> 基线未动。P17 结论（链 299/262 行、写相位对齐）与 ADR-0039 全部保持。
 > 用途：下一次会话/执行直接从本文档接续，无需重新梳理上下文。
 > 阅读顺序：先读 §1 确认原始约束 → §4 确认环境状态 → §6 按操作序列执行。
 
@@ -24,21 +23,18 @@
 ## 1. 任务来源：用户原始指令（必须遵守）
 
 1. 找到速度最快的镜像，并通过该镜像**前台**安装 rustup（别后台安装；
-   此步无需在任务完成报告中说明）。**本轮（第二十一轮）复测**：
-   `mirrors.tuna.tsinghua.edu.cn/rustup` 最快（rustup-init 二进制 10MB
-   分片实测 46.7 MB/s；ustc 10.9；rsproxy 8.6 但其 rustup dist 镜像
-   404 已下线；sjtu 连接失败。注意：tuna 的 rustup-init.sh 脚本路径
-   404，但 rustup-init 二进制与 dist 数据均有效——本轮经验：官方
-   `sh.rustup.rs` 脚本（30KB）+ `RUSTUP_DIST_SERVER/RUSTUP_UPDATE_ROOT`
-   指向 tuna，实际下载全走镜像，一步到位）。cargo 源仍用
+   此步无需在任务完成报告中说明）。**本轮（第二十三轮）复测**：
+   `mirrors.aliyun.com/rustup` 最快（channel 文件分片实测 9.1 MB/s；
+   ustc 2.9；tuna 1.5；sjtu 1.1；bfsu/nju 的 rustup dist 路径 404）。
+   rustup 1.29.0 + stable 1.96.0 前台装毕。cargo 源仍用
    `sparse+https://rsproxy.cn/index/`（见 §4）。
 2. `git clone --depth 1 https://github.com/evanzp0/md-recomp.git`，阅读
    `README.md`（五阶段计划 + 里程碑 M0-M5）。本轮直接成功。
 3. 查看 handoff.md 进行后续处理；**如果需要用户 dump 数据，写好 Lua
-   脚本一并打包在产物中**。**P18 必需用户 dump**：v15（Z80 侧 $1F2A
-   节奏 + 授予自旋）——`project/md-recomp/bizhawk_p17_z80rhythm_v15.lua`
-   已备好随包（**v14 实测 Z80 域钩被核心拒绝，勿再用**）；可选：
-   v13 VRAM/CRAM（2.2 关卡比对用，引擎侧五快照已导出待对齐）。
+   脚本一并打包在产物中**。**P19 必需用户 dump**：v16（HV 锚定）——
+   `project/md-recomp/bizhawk_p17_z80rhythm_v16.lua` 已备好随包
+   （v15 全钩保留，新增 events/frames hv 列 + md_diag_v16_hv.csv，
+   HV peek 失败自动降级 hvpk=N 不报错）。
 4. **不要并发执行，不要后台执行**——所有构建、对拍、打包一律串行、前台。
 5. 如果不得不产生待办和遗留问题，必须在 CHAT 中详细描述（每次收尾照做）。
 6. 完成后：更新 handoff.md，清理临时文件，把 `md-recomp/` 目录打成
@@ -56,214 +52,167 @@
 | 阶段 | 状态 | 关键证据/文件 |
 |---|---|---|
 | 第〇阶段 侦察 | 已完成 | `docs/recon-report.md`；`tools/recon_scan.py` |
-| 第一阶段（M1）解释器+总线+比对框架 | 已完成 | `verification/m1/frames-600.jsonl`（**第九次重固化**）+ golden_frames.rs 护栏 |
-| 第二阶段 P2（Z80 子任务）+ ADR-0019 | 已完成 | `verification/p2-oracle-20261208/` |
-| P3-GATE-001 / P4 栈窗验证 | 已完成 | `verification/p3-gate-20261208/`、`verification/p4-stack-20261209/` |
-| P5 根因十闭环 | 已完成 | `verification/p5-recomp-fix-20261209/` + ADR-0023/0024/0025 |
-| P6 Z80 驱动真路径 | 已完成 | `verification/p6-hint-z80-20261209/report.md` + ADR-0026/0027/0028 |
-| P7 首分歧事件定位 + DMA 计费 | 已完成 | `verification/p7-dma-stall-20261210/report.md` + ADR-0029 |
-| P8 v5 对拍 + 双校准 | 已完成 | `verification/p8-cycle-cal-20261210/report.md` + ADR-0030/0031 |
-| P9 ADDQ-on-An 根因修复 | 已完成 | `verification/p9-addq-an-20261210/report.md` + ADR-0032 |
-| P10 ready 节奏对拍 + 声音架构逆向 | 已完成 | `verification/p10-ready-rhythm-20261210/report.md` + ADR-0033 |
-| P11 $1FFD 解除链 + ADR-0034 双修复 | 已完成 | `verification/p11-mailbox-release-20261210/report.md` + ADR-0034 |
-| P12 $F50E bit6 门控定位 | 已完成（机制部分被 P13 修正） | `verification/p12-f50e-hint-20261210/report.md` + ADR-0035（superseded）|
-| P13 VM 使能链钉死 + 光栅模型验证 | 已完成 | `verification/p13-vm-chain-20261210/report.md` + ADR-0036（accepted）|
-| P14 v10 对拍 + YM2612 busy 模型 | 已完成 | `verification/p14-v10-bit6-20261211/report.md` + ADR-0037（accepted）|
-| P15 v11 声音命令相位对拍 | 已完成（两个结论被 P16 修正） | `verification/p15-v11-cmdphase-20261211/report.md` |
-| P16 v12 请求链对拍 + ADR-0038 DMA 修复 | 已完成 | `verification/p16-v12-reqchain-20261211/report.md` + ADR-0038（accepted）|
-| **P17 链闭合标定 + ADR-0039 busreq 不积账** | **已完成（写相位对齐）** | `verification/p17-busreq-nobank-20261211/report.md` + ADR-0039（accepted） |
-| **第二十二轮 v15 发布（v14 Z80 域钩失效根因 + 自动降级）** | **已完成（脚本 + 双路径冒烟测试）** | `project/md-recomp/bizhawk_p17_z80rhythm_v15.lua`（lupa POLL/CB 全过） |
+| 第一阶段（M1）解释器+总线+比对框架 | 已完成 | `verification/m1/frames-600.jsonl`（第九次重固化）+ golden_frames.rs 护栏 |
+| 第二阶段 P2-P9 | 已完成 | `verification/p2-*` ~ `p9-*`（见 P17 报告 §3 汇总） |
+| P10-P16 | 已完成 | `verification/p10-*` ~ `p16-*` + ADR-0033~0038 |
+| P17 链闭合标定 + ADR-0039 | 已完成 | `verification/p17-busreq-nobank-20261211/` |
+| **P18 链结构同构解码 + 时钟精标 + v16 发布** | **已完成（分析轮，零引擎语义改动）** | `verification/p18-clock-tail-20261211/` + `bizhawk_p17_z80rhythm_v16.lua` |
 
-**本轮（第二十二轮）核心成果**：
+**本轮（第二十三轮）核心成果**：
 
-1. **v14 Z80 域钩失效根因钉死（源码级）**：BizHawk gpgx64 核心的
-   回调 scope 白名单仅 "M68K BUS"（`GPGX_IDebuggable.cs:70
-   _memoryCallbacks = new(["M68K BUS"])`），且 Exec/Read/Write 三路
-   派发 scope 恒为 "M68K BUS"、Z80 访存无埋点 → Z80 RAM 域回调在
-   任何 BizHawk 版本都注册不上；peek 直读不受影响。换版本不可修。
-2. **v15 发布**：v14 全部 43 个 M68K BUS 钩子/采样/快照原样保留 +
-   启动时 1 次 Z80 域回调探测 + 不可用自动降级为逐采样变化检测
-   （VS/VE 双采样点，事件 pc='P'、kind 不变；frames 末尾新增
-   z1f2a/z1f2b/z1ffb/z1ffd/z1ffe/z1fff_chg 6 列 = 采样窗口内变化
-   次数；未来核心支持时自动升回真回调）。输出文件名 md_diag_v15_*。
-3. **lupa 桩环境冒烟测试**（POLL=模拟 2.11.1 真实行为 / CB=未来核心
-   双路径）：CSV 47 列/3601 行、事件帧/值/标记、同值重写吞没语义、
-   快照字节、reboot 对齐、[完成] 统计行全部断言通过。
+1. **链结构两侧完全同构**（pc 级）：开链 V-int ISR（$2E5E→$2EE4
+   F50E=80→7×fill DMA stall=2052）→ 嵌套 H-int#1 蹦床（reg#10=B8+
+   F516=02 → **pad $2514** → **$219AC VM 调用**=drain 2 笔+**544B 队列
+   清空 $38A58**（136 次 clr.l，l20-28）+装载 6 笔 → rte）→ H-int#2
+   **仅 bootstrap（reg#10=DF+F516=04）+rte** → V-int ISR 尾 **$2F2C 降
+   IPL → $2F30 $219AC VM 调用（主上下文 IPL0）= 大编程 150 笔**（每笔
+   $38A7A ori#$700/$38B98 恢复 SR；H-int#3 在笔间建数段 $38C0A 嵌入）
+   → 嵌套闭链 V-int（**$2EA4: $F510.w≠0 → $2F74 bit6 门 → VM $313E**）
+   → VM 任务表（$3592 遍历 $8000-$A000）→ 停止任务 $2300/$2F3C →
+   **$2F6E clr $F50E 闭**。
+2. **P17 链首 ~47 行证伪**（262-194-21 循环倒推值）；引擎链首实测
+   **55-56 行**（ISR 尾 l10 → H-int#1 取指 l11（硬件 fire l9 被 ISR 阻塞）
+   → pad l11-15 → drain l18-19）。剩余 +37 = **大编程末笔行位差 ~10**
+   （引擎 l214 vs GPGX ~l204；逐笔 ~560 vs ~537 周期）+ **闭链 VM 任务
+   表工作量差 ~26**（引擎 37 行 vs GPGX ~1-2 行）。
+3. **时钟双锚精标**：$F500 bit7 首写 引擎 f11 ↔ GPGX f14（**-3**）；
+   $4520 `move.w #$2,$FFF512`（=F512 00/F513 02，"VM 运行态"）引擎
+   f733 ↔ GPGX f743（**-10**）。漂移 +7 帧≈0.96%/帧全部累计于音乐期。
+   **fill 2→2.4 否证**（音乐期每帧仅 2-3 次 8-260 周期 DMA）。嫌疑 =
+   YM Timer A/B 速率（首）+ Z80 预算分数化（228 vs 227.7 仅 +0.11%）。
+   **本轮未动引擎常量**。
+4. **ready 帧级口径饱和确认**（139 vs 206 脉冲帧；单 lag 不可对齐）→
+   口径改引擎锚定式（P11 §6）。
+5. **VRAM 比对**：VSRAM 5/5 帧 0 差异；CRAM 3-7B；VRAM 11→48% 递增
+   真实 tile 分歧（CRAM 对齐排除时钟错位）→ 2.2 未就绪。
+6. **工具修复**：p17_frames_probe/p16_hint_probe f5xx 列 WRAM 索引 bug
+   （读 $FF05xx → $FFF5xx）+ frames probe 补 f500/f513 列。
+7. **v16 发布 + lupa 桩冒烟全过**（编译/钩子注册/事件 hv 列/frames
+   48 列/行变化折叠 4×/降级路径）。
 
-**上轮（P17）核心成果**：
-
-1. **链闭合时长首次精标**：GPGX = 262 行（f744 V-int 开 → f745 V-int
-   [4] $2F72 闭）。P16 的 "~500 行" 与引擎 "~150 行" 均粗估失准。
-   引擎修复前 = 372 行（+110）。
-2. **逐笔分解**：大编程 158 笔两侧一致；基路径 ~420 周期/笔同构；
-   引擎忙轮 1.5 次/笔（BUSY 轮恒 192 周期 = ROM 释放+延时+重断言路径）
-   → ~858 周期/笔 vs GPGX ~600-660。
-3. **根因 = busreq 授予期 z80_debt 积账**：Z80 释放窗口数倍速补跑、
-   总停在各 $1F2A=40 写点（驱动 $012D/$016C）→ 轮询相位锁定。修复后
-   Z80 侧 $1F2A 写 1052→620 笔/链。
-4. **ADR-0039 修复效果**：链 299 行；忙轮 0.49；大编程 196 行（对齐）；
-   bit6 f735 l204/l205（对齐）；间隔中位数 420；8B 请求 f733 l245 与
-   drain H-int#1（f735 l17）验证不变。
-5. **回归**：cargo test 全绿（4+1+91+1）；golden 第九次重固化（帧 3 起
-   漂移 = 预期传播，instr_count 30656→30681）。VRAM 引擎侧五快照
-   （f240/700/744/750/760）重导出待用户比对。
+**上轮（P17）核心成果**（保持有效）：链 372→299 行（GPGX 262）；大编程
+相位 196 行对齐；bit6 l204/205 对齐；ADR-0039 busreq 授予期不积账；
+golden 第九次重固化。
 
 ## 4. 环境状态（下次执行必读）
 
-- **镜像/工具链（本轮实测）**：rustup 1.29.x + stable 1.100.1 经
-  `mirrors.tuna.tsinghua.edu.cn/rustup` 前台安装（46.7 MB/s；ustc 10.9；
-  rsproxy rustup dist 404 已下线；sjtu 失败）。**tuna 的 rustup-init.sh
-  脚本路径 404，但 rustup-init 二进制与 dist 数据有效**——用官方脚本 +
-  环境变量指向 tuna 即可。cargo 配置 `~/.cargo/config.toml`：
+- **镜像/工具链（本轮实测）**：rustup 1.29.0 + stable 1.96.0 经
+  `mirrors.aliyun.com/rustup` 前台安装（9.1 MB/s 最快；ustc 2.9；
+  tuna 1.5；sjtu 1.1；bfsu/nju rustup dist 404）。安装口径：
+  `RUSTUP_DIST_SERVER=https://mirrors.aliyun.com/rustup` +
+  `RUSTUP_UPDATE_ROOT=https://mirrors.aliyun.com/rustup/rustup` +
+  官方 rustup-init 二进制直下。cargo 配置 `~/.cargo/config.toml`：
   `[source.crates-io] replace-with='rsproxy-sparse'` +
   `sparse+https://rsproxy.cn/index/` + `[net] git-fetch-with-cli=true`。
-- **Python 依赖**：`capstone`（dis68k.py）、`lupa 2.7`（Lua 编译检查 +
-  v15 桩环境冒烟测试 `/home/z/my-project/scripts/v15_smoke_test.py`，
+- **Python 依赖**：`capstone 5.0.7`（dis68k.py）、`lupa 2.7`（Lua 编译
+  检查 + v16 桩冒烟 `/home/z/my-project/scripts/v16_smoke_test.py`，
   沙盒侧、不入包）已装。
-- **dump 现状**：`dump/v11/`、`dump/v12/`、`dump/v13/`（v13 已含用户
-  回传的 VRAM/CRAM/regs 快照）随仓库回传；**v9/v10 已不在本轮仓库**
-  （历史包可回溯）。v12 = GPGX 基准（f744 大链 158 笔 YM 写全序 +
-  R_A01F2A 采样流 + 720-760 Z80 快照）。**P18 必需 v15 dump**（用户
-  侧运行 `bizhawk_p17_z80rhythm_v15.lua`，见 §5；v14 已废弃）。
-- **BizHawk gpgx64 回调结论（本轮源码级钉死，长期有效）**：核心
-  `MemoryCallbackSystem` 白名单 = `["M68K BUS"]`，三路派发 scope 恒
-  "M68K BUS"，Z80 访存无埋点 → **Lua 只能对 M68K BUS 域挂回调**；
-  Z80 RAM/VRAM/68K RAM 等域仅可 peek/poke（读路径不受白名单限制）。
-  v15 探测机制使同一脚本在未来核心支持 Z80 回调时自动升回真回调。
-- **沙盒工具链**：`tools/z80dis_full.py`（完整 Z80 反汇编）、
-  `tools/dis68k.py`（68k 反汇编，capstone）、`tools/p12_v9_compare.py`、
-  `tools/p14_ready_overlap.py`（v9/v10 口径）已入仓。**Z80 驱动二进制
-  = ROM 偏移 $393FE 起 0xC00 字节**（68k 上传例程 $38A92 lea $393FE(pc)
-  → $A00000；P17 反汇编分析用）。
-- **本轮新工具**：`crates/md-runtime/examples/p17_chain_probe.rs`
-  （YM 写/轮询/忙轮周期级轨迹）、`p17_frames_probe.rs`（帧界快照，
-  ready word = $1F2A<<8|$1F2B 大端，对齐 v7/v12 口径）。探针跑法：
-  `cargo run --release --example p17_chain_probe -- ../../../rom/
-  md_yuyusfws.BIN 740 730 /tmp/out.csv`（rom 参数相对工作区根）。
-- **沙盒工作树恢复窗口**：会话中途可能出现文件短暂不可见，稍后自动恢复；
-  遇 "No such file" 先 `ls`/`md5sum` 复核再重试，勿盲目重建。
-- **文件布局（本轮现状）**：
-  - `md-recomp/` — 当前工作副本根（`rom/` 已放置 ROM 副本（**打包时
-    排除**）、`dump/v11+v12+v13/` 用户 dump、`project/md-recomp/`
-    lua 脚本（v2-v15）+ Cargo 工作区、`skill/`）。
-  - Cargo 工作区路径：`md-recomp/project/md-recomp/md-recomp/`；ROM 参数
-    相对路径 `../../../rom/md_yuyusfws.BIN`（工作区根视角）。
-- 引擎轨迹对口径：**debug 构建（dev profile）为权威口径**（release 仅做
+- **dump 现状**：`dump/v13/`（用户回传 VRAM/CRAM/VSRAM/Z80/regs 五帧
+  快照 f240/700/744/750/760）+ `dump/v15/`（用户回传 P18 基准，
+  events 44709 行/frames 3601 行/z80 快照 45 份，INFO 确认 z80cb=N
+  POLL 模式）。**v11/v12 已不在本轮仓库**（历史包可回溯；P18 用 v15
+  代替 v12 无阻塞——v15 事件钩 ⊇ v12 所需口径）。**P19 必需 v16
+  dump**（用户侧运行 `bizhawk_p17_z80rhythm_v16.lua`，见 §5）。
+- **BizHawk gpgx64 回调结论（长期有效）**：核心 MemoryCallbackSystem
+  白名单 = `["M68K BUS"]`，Z80 访存无埋点 → Lua 只能对 M68K BUS 域挂
+  回调；Z80 RAM/VRAM 等域仅可 peek/poke。v15/v16 探测机制自动降级。
+- **引擎轨迹对口径**：debug 构建（dev profile）为权威口径（release 仅
   大帧数对拍提速，两者确定性一致）。
-- **语义备忘（ADR-0032/0033/0034/0036/0037/0038/0039）**：
-  - ADDQ/SUBQ on An：quick data 直接 ±（不乘 size 权重）；Z80 块指令
-    BC=0 = 0x10000 次（wrapping）。
-  - 中断挂起双级化：V-int 断言时挂起 H-int 转 deferred，指令边界
-    ipl<4 时补取；本 ROM 装配窗口 deferred 从未置位（P10 结论）。
-  - **$6000 bank 寄存器 = 9-bit 串行移位**（每写 bit0 移入最高位）。
-  - DD/FD 页 0x66/0x6E 目标 = 主寄存器 H/L（GPGX 观测行为，有意偏离）。
-  - **$1FFD 运行期唯一清零点 = 停止路径 $06CE**；$1FFE = 命令 ready；
-    $1FFF = 信号量。
-  - **$F50E bit6 = 声音 VM 门控**（$2F74 btst#6）；**bit6 置位窗口 =
-    09 态 H-int（次屏 l204）进入时 $F50E bit7=1（V-int 链未闭合）**
-    （P16 钉死）；$F50F = $F6D1 bit4 = VM 使能；$F510=4/$F512=2 =
-    VM 运行态。
-  - reg#10 三写点 = $315E(09)/$31AC(B8)/$3236(DF)；H-int 状态机
-    $F516：0→B8（栅格+门控）、2→DF（短）、4→09（$32D6 bit6 判定）；
-    稳态 fire 行 = l9/l19/l204。
-  - **DMA（ADR-0038）**：触发 = 第二地址字 CD5 置位 + reg#1 bit4（0x10）；
-    类型 = reg#23>>6（0/1=68k 总线源 ROM 4 周期/字、2=fill 挂起到数据口
-    首写 2 周期/字节、3=copy 4 周期/字）；游戏围绕 DMA 突发临时置
-    reg#1=0x34 再回 0x24。
-  - **busreq（ADR-0039，本轮）**：授予期 Z80 时钟停摆不积账；挂起授予
-    在 Z80 执行边界生效（ADR-0031 保持）；**大编程握手 = $38B42/$38B9C
-    例程（busreq 断言→$1F2A 轮询→YM busy 等→寄存器/数据写→释放），
-    忙轮路径恒 192 周期；Z80 驱动在自身 $4001 写前后置 $1F2A=40（$012D）
-    /清 00（$0137）**。
-  - **音乐态**：$F500 bit0 = 音乐链总开关；$F501 = 淡出 0x81 / 重启
-    0x80；$F504 = 淡出倒计数；$F560/$F564 = 请求门控（$219AC）；
-    $F80A-$F80D = 4 槽命令队列（bit7=占用）；$F562/$F563 实际零写。
-  - goldens：ROM 查找 = MD_RECOMP_ROM 环境变量 或 CARGO_MANIFEST_DIR
-    相对 `../../../../../rom/md_yuyusfws.BIN`（五级）；重固化 =
-    `MD_RECOMP_REGEN=1 cargo test -p md-runtime --test golden_frames`
-    （**第九次固化 = 本轮新基线**）。
-- **BizHawk 帧边界（P16 钉死）**：帧 N = screen N 的 l224-261 +
-  screen N+1 的 l0-223（V-int 在帧首）。对拍事件序时必须按此重映射。
-- **ready word 口径（本轮钉死）**：v7/v12 lua 的 ready_1f2a =
-  **($1F2A<<8) | $1F2B 大端组合**；v12 的 "0xFA0"（p16a2 报告文本）
-  = 十进制 4000 = 十六进制 $4000 = 帧界瞬间 $1F2A=0x40。引擎侧
-  p10 READY 行 = $1F2A 字节逐行转变；`p17_frames_probe` = 帧界 word
-  （与 v12 VE/VS 同口径）。
+- **探针 pc 口径**：引擎探针 pc = 指令本身；GPGX v15+ 钩子 pc = 指令
+  后属性（+2~6 字节）——对齐时注意（如 $2EE4 ↔ $2EEA、$2F6E ↔ $2F72、
+  $32DC ↔ $32E2、$303A ↔ $3040）。
+- **语义备忘（ADR-0027~0039 + 本轮新增）**：
+  - ADR-0027 H-int 模型（VBLANK 入口/活动行计数/末行重载/覆盖）保持；
+    稳态 fire = l9/l19/l204（reg#10 序 B8→DF→00→09）。
+  - **蹦床 $319A 镜像分支（本轮解码）**：state<2 → reg#10=B8+F516+=2+
+    pad+VM 调用；==2 → reg#10=DF+F516+=2+rte；>2 → bset#0,$F50E(81)+
+    busreq 握手+tst $F500（bit7=0 跳过 HV 等待 $CE）→ C1/C0 路径
+    （$32CA-$3312）。
+  - **大编程在主上下文 IPL0**（H-int#3 笔间可嵌入）；每笔写 SR 包裹
+    （$38A7A ori#700 / $38B98 恢复）。
+  - **闭链 V-int 分支（本轮解码）**：$2EA0 `move.w $F510,d0; bne $2F74`
+    （$F510.w=0x0004≠0）→ $2F74 `btst#6,$F50E`（C0 → bit6=1）→ VM
+    $307C/$313E（$F512.w=0x0002 → $313E 任务：bclr F6D3.6+VDP 写+
+    clr.w $F516+btst#6 → VRAM 读序列）。
+  - **"VM 运行态" = 字 $F512.w=0x0002 = F513 字节 02**（GPGX 全程无
+    W_F513 事件；v15 frames f510/f512/f514/f516 列 = r16be 字读，
+    f50e/f50f/f500 等 = peekb 字节读——口径已核清）。
+  - 邮箱五口/ready word 大端/帧边界重映射/BizHawk 帧界（P16 钉死）等
+    其余备忘见 P17 handoff 存档（git 历史）。
+- **沙盒工作树恢复窗口**：会话中途可能出现文件短暂不可见，稍后自动
+  恢复；遇 "No such file" 先 `ls`/`md5sum` 复核再重试，勿盲目重建。
+- **文件布局（本轮现状）**：
+  - `md-recomp/` — 工作副本根（`rom/` ROM 副本（**打包排除**）、
+    `dump/v13+v15/` 用户 dump、`project/md-recomp/` lua 脚本（v2-v16）
+    + Cargo 工作区、`skill/`）。
+  - Cargo 工作区路径：`md-recomp/project/md-recomp/md-recomp/`；ROM
+    参数相对路径 `../../../rom/md_yuyusfws.BIN`（工作区根视角）。
+- **本轮新工具**：`crates/md-runtime/examples/p17_frames_probe.rs`
+  （索引修复 + f500/f513 列）、`p16_hint_probe.rs`（索引修复）。探针
+  跑法不变（见 P17 报告）。
+- goldens：ROM 查找 = MD_RECOMP_ROM 环境变量 或 CARGO_MANIFEST_DIR
+  相对 `../../../../../rom/md_yuyusfws.BIN`；重固化 =
+  `MD_RECOMP_REGEN=1 cargo test -p md-runtime --test golden_frames`
+  （**第九次固化 = 当前基线，本轮未动**）。
 
 ## 5. 当前分歧链与待办/遗留问题（详细）
 
-**总状态**：ADR-0039 后链闭合 299 行（GPGX 262，差 +37），写相位与
-bit6 行位已对齐。剩余主分歧 = **链首 +8 / 链尾 +26 / ready 脉冲相位**。
-本轮（第二十二轮）新增遗留见 §5.0。
+**总状态**：链结构同构解码完成；剩余分歧 = 大编程节奏差（~23 周期/笔）
++ 闭链 VM 任务表差（37 行 vs ~1-2 行）+ 时钟漂移（0.96%/帧，音乐期）
++ VRAM tile 数据分歧（递增）。全部待 v16 HV 数据归因。
 
-0. **Z80 侧时序口径永久降级（本轮新遗留，影响 P18 多项）**：gpgx64
-   核心不支持 Z80 域回调（§4 源码级结论），v15 的 Z80 侧观测 =
-   VS/VE 双采样点变化检测（帧级粒度）。后果与对策：
-   - 同帧内同值重写、半帧内 40→00→40 翻转不可见（计数为下界）；
-   - P18 任务 1/3（$1F2A 节奏、链尾定位）用值列 + z*_chg 列 + 快照
-     差分 + R_A01F2A 翻转全录联合推断，仍可闭合帧级结论；
-   - P18 任务 4（ready ≥90%）原计划的"逐访问口径"不可得 → 改用
-     v15 逐采样口径（下界）+ 引擎 p17_chain_probe 周期级轨迹作真值
-     锚定；若结论需要访问级 GPGX 侧证据，只能走 BizHawk 之外的
-     路径（自编译 gpgx 加埋点等），暂不立项。
-1. **链首 +8 行标定（P18 任务 2）**：引擎 drain 在 f735 l17（H-int#1
-   bootstrap l11）；GPGX 大链帧的 H-int bootstrap 紧随 V-int（v12
-   事件序 [4] F516=02），其实际行位未知（P16 的 l9/l19/l204 为稳态
-   推导值）。需 v15 事件序重映射确认；若 GPGX H-int#1 确在 l224+
-   ε（VBLANK 入口），需复核引擎 VBLANK 入口 H-int 门控（r0=0x04 vs
-   0x14 时序）。
-2. **链尾 +26 行标定（P18 任务 3）**：引擎末笔写（f735 l214）→ $2F6E
-   闭合（l261）= 47 行 vs GPGX ~21 行。该段 68k 无 YM 写（Z80 继续
-   流式输出 40↔00 至 l224 V-int）。候选：$F564 释放路径、$1FFF 信号量
-   窗口、$2F6E 前的最后链工作。v15 的 Z80 侧节奏（帧级）+ p15_instr_trace
-   f735 l214-261 窗口可定位。
-3. **ready ≥90% 攻坚（P18 任务 4，P11 遗留）**：帧级口径已证为相位
-   噪声主导（引擎 206 帧 vs v12 139 帧，最优 18.4% @lag=-13；样本
-   小、逐帧采样命中 40 窗口概率 ~30-40%）。原计划的 v14"逐访问口径"
-   已不可得（§5.0）→ 改用 v15 逐采样口径（下界）+ 引擎周期级轨迹
-   锚定后重算（P11 §6 原定义仅在引擎侧可完整复现）。
-4. **游戏时钟 +9 快（P18 任务 5，原 +5 快的链开锚重测）**：引擎链开
-   f734 ↔ GPGX f744（-10）；drain f735 l17 ↔ GPGX ~l9（-8 行内）。
-   时钟锚（$F500 bit0 首写、VM 运行态首帧）待 v15 重映射精标；若
-   >3 帧再评估引导期 fill 成本 2→2.4 周期/字节（ADR-0038 微调，
-   避免盲调破坏 golden）。
-5. **$1FFB 上游分歧**（P15 遗留）：引擎 e789 起 0x81，GPGX f805 起
-   0x01/0x41/0xC1；随链收敛复核（VM 门 $2F74 选路）。
-6. **$1FFD 0x80 二次挂起**（P15 遗留）：随链收敛复核。
-7. **FD/DD H/L 映射真机差异（ADR-0034b）**：以 GPGX 观测为 oracle，
-   有意偏离真机；如未来真机测试 ROM 验证不符，改回并重固化。
-8. **周期表延伸（P8 遗留）**：字/字节 reg-reg 无标定数据——维持现状。
-9. **VRAM 重对拍（2.2 人工关卡前置）**：ADR-0039 后 VRAM 再次漂移，
-   引擎侧五快照已重导出（`verification/p17-.../data/p17_vram_*.bin`，
-   帧 240/700/744/750/760 与 v13 lua 快照帧一致）；待用户侧 v13 lua
-   回传后逐字节比对。
-10. **里程碑决策点 M3 未做**：2.3 音频推进完成后需显式决策"继续第三
-    阶段重编译 or 就此交付模拟器"。
+0. **GPGX 侧行位未实测（P19 任务 2，v16 前置）**：v15 事件只有帧内序
+   无行号。链首 H-int#1 bootstrap 行位（l9 vs l224+ε 之争——本轮已证
+   总账上不成立但未实测）、大编程首末笔行位、闭链 VM 各任务行位，
+   全部待 v16 hv 列。
+1. **大编程节奏差（P19 任务 3）**：引擎 ~560 vs GPGX ~537 周期/笔，
+   150 笔累计 ~10 行。候选成分：BUSY 轮成本（恒 192 周期）、YM busy
+   等待、授予自旋。p17_chain_probe 分解 + v16 GPGX 笔间距对照。
+2. **闭链 VM 任务表差（P19 任务 4）**：引擎闭链 V-int 内 VM 做 37 行
+   任务（$126C 通道表重建+$3A60+$3592 遍历+$44AC）vs GPGX ~1-2 行
+   直达停止任务。v16 hv 列确认 GPGX 任务表内容后对齐调度。
+3. **时钟漂移归因（P19 任务 5）**：音乐期 0.96%/帧。fill 假说已否证。
+   实验：a) Z80 预算分数化（228→227.7）；b) YM Timer A/B 速率审计
+   （音乐进度 = Timer A 节拍，1% 速率差 = 7 帧/722 量级吻合）。
+   每步独立重测双锚；接受的改动重固化 golden + ADR。
+4. **VRAM tile 数据分歧（P19 任务 6）**：块 8-10 达 79-97%；VSRAM 0
+   差异 + CRAM 近一致 → 非时钟错位。区分"游戏状态分歧"vs"DMA 语义
+   分歧"。2.2 人工关卡未就绪。
+5. **ready 口径变更落地（P19）**：帧级重叠率降级为回归参考；≥90% 用
+   引擎锚定口径（P11 §6）评估。
+6. **$1FFB 上游分歧**（P15 遗留）：随链收敛复核。
+7. **$1FFD 0x80 二次挂起**（P15 遗留）：随链收敛复核。
+8. **FD/DD H/L 映射真机差异**（ADR-0034b）：维持 GPGX 观测口径。
+9. **周期表延伸**（P8 遗留）：维持不动。
+10. **里程碑决策点 M3 未做**：2.3 音频推进完成后需显式决策。
 11. **第三阶段（重编译器 3.1-3.4）与第四、五阶段**：未开始。
+12. **v11/v12 dump 不在本轮仓库**：历史包可回溯；如需 v12 口径复测
+    （P17 基准），从用户侧历史包取回。
 
 ## 6. 下次执行的推荐操作序列（串行，前台，逐条做）
 
-0. **用户侧前置（P18 必需）**：BizHawk 运行
-   `project/md-recomp/bizhawk_p17_z80rhythm_v15.lua`（只挂此一个脚本，
-   不暂停/不步进/不拖动，跑满 f=0..1800 自动停止，约 3-6 分钟；
-   预期 [钩子] 成功=43 失败=0 Z80=POLL，不再出现注册失败报错），
-   先删除旧版本遗留的 md_diag_v14_* 等文件再跑，回传全部
-   `md_diag_v15_*` 文件。可选：`bizhawk_p16_vramdump_v13.lua`
-   （VRAM 比对用，引擎侧快照已备好）。
+0. **用户侧前置（P19 必需）**：BizHawk 运行
+   `project/md-recomp/bizhawk_p17_z80rhythm_v16.lua`（只挂此一个脚本，
+   不暂停/不步进/不拖动，跑满 f=0..1800 自动停止，**约 5-15 分钟**（比
+   v15 慢属正常——C00008 读钩开销）；预期 [钩子] 成功=50 失败=0
+   Z80=POLL，INFO 行 hvpk=Y），先删除旧版本遗留的 md_diag_v14_*/v15_*
+   等文件再跑，回传全部 `md_diag_v16_*` 文件（frames/events/**hv**/
+   z80 快照）。若 hvpk=N：把 Lua Console 的 [域清单]/INFO 整行发回。
 1. **环境恢复**：cargo 若不在 PATH → 最快镜像前台装 rustup（§1
-   第 0 步，本轮最快 = tuna；`--default-toolchain stable` 一步到位）
+   第 0 步，本轮最快 = aliyun；`--default-toolchain stable` 一步到位）
    → `pip install capstone lupa` → 工具脚本均已入仓。
-2. **链首/链尾标定（P18 主任务）**：按 next-steps-P17.md §三.2-3
-   执行（v15 事件序重映射 → H-int#1 行位确认 → p15_instr_trace
-   f735 l214-261 窗口 → 逐项修复）。
-3. **每步验证**：`p15_song_request`（drain 在 H-int#1）→
-   `p17_chain_probe`（链闭合时长）→ bit6 时间线（C1/C0 仍在）→
-   ready 对拍（v15 逐采样口径 + 引擎锚定）。
-4. **回归纪律**：cargo test --workspace（golden 第九次固化为新基线；
-   哈希变 → MD_RECOMP_REGEN=1 重固化 + ADR 记录）。
-5. **验收**：ready ≥90% → VRAM 逐字节比对 → 装配相位重评 → 2.2 人工
-   关卡前置 → M3 决策点（继续重编译 or 交付模拟器）。
-6. **收尾**：更新 docs/next-steps-P17.md/handoff.md → 清理临时文件
+2. **GPGX 行位实测（P19 任务 2）**：v16 hv 列 → 链首 bootstrap/首笔
+   drain 行、大编程首末笔行位、闭链 VM 任务行位 → 修正数字（对照
+   `verification/p18-clock-tail-20261211/report.md` §2.1 表）。
+3. **节奏差审计（P19 任务 3）**：p17_chain_probe 分解 vs v16 GPGX
+   笔间距 → 定位 ~23 周期/笔。
+4. **闭链 VM 对齐（P19 任务 4）**：v16 hv 列确认任务表 → 对齐调度。
+5. **时钟漂移实验（P19 任务 5）**：Z80 预算分数化 → YM Timer 审计，
+   每步重测双锚（f11↔f14 / f733↔f743）。
+6. **VRAM 定位（P19 任务 6）**：块 8-10 反解 + DMA 内容探针。
+7. **每步验证**：cargo test --workspace（golden 第九次 = 基线；哈希变
+   → MD_RECOMP_REGEN=1 重固化 + ADR）。
+8. **收尾**：更新 docs/next-steps-P18.md/handoff.md → 清理临时文件
    → 重新打包 `md-recomp/` 为 tar.gz（**不含 rom/、target/、.git/**）→
    发送下载 → **CHAT 中详细描述本轮待办与遗留**（原始指令第 5 条）。
 
@@ -272,31 +221,28 @@ bit6 行位已对齐。剩余主分歧 = **链首 +8 / 链尾 +26 / ready 脉冲
 | 文件 | 作用 |
 |---|---|
 | `md-recomp/README.md` | 项目总计划（五阶段/里程碑/协作原则/检查清单）|
-| `dump/v12/md_diag_v12_*` | **v12 dump（GPGX 基准，P17 已消费）**|
-| `project/md-recomp/bizhawk_p17_z80rhythm_v15.lua` | **v15 dump 脚本（P18 必需前置，Z80 侧自动降级，待用户运行）**|
-| `project/md-recomp/bizhawk_p17_z80rhythm_v14.lua` | v14 脚本（已被 v15 取代：Z80 域钩被核心拒绝）|
-| `project/md-recomp/bizhawk_p16_vramdump_v13.lua` | v13 VRAM/CRAM 快照脚本（可选，待用户运行）|
-| `verification/p17-busreq-nobank-20261211/report.md` | **P17 报告（链标定 + ADR-0039 + 相位对齐）** |
-| `verification/p17-.../data/p17_chain_probe_prefix/postfix.csv` | **修复前/后周期级全量轨迹** |
-| `verification/p17-.../data/p17_vram_*.bin` | 引擎侧 VRAM/CRAM/VSRAM 五快照 |
-| `docs/adr/adr-0039-busreq-no-bank-during-grant.md` | **P17 决策（accepted）** |
-| `docs/adr/adr-0038-vdp-dma-trigger-semantics.md` | P16 决策（accepted） |
-| `docs/adr/adr-0037-ym2612-busy-model.md` | P14 决策（accepted） |
-| `docs/next-steps-P17.md` | **P18 工作序（取代 next-steps-P16.md）** |
-| `crates/md-runtime/examples/p17_chain_probe.rs` | **新探针：YM 写/轮询/忙轮周期级轨迹** |
-| `crates/md-runtime/examples/p17_frames_probe.rs` | **新探针：帧界快照（ready word 口径）** |
-| `crates/md-runtime/examples/p15_song_request.rs` | 请求链探针 |
-| `crates/md-runtime/src/system.rs` | **ADR-0039 修复本体（z80_debt 守卫）** |
-| `crates/md-runtime/tests/golden_frames.rs` | 黄金对拍自动化（第九次固化）|
-| `tools/z80dis_full.py` | 完整 Z80 反汇编器（DD/FD 修正）|
-| `tools/dis68k.py` | 68k 反汇编（capstone）|
+| `dump/v15/md_diag_v15_*` | **v15 dump（P18 已消费：链结构/时钟/ready 基准）**|
+| `dump/v13/md_diag_v13_*` | **v13 dump（P18 已消费：VRAM 比对）**|
+| `project/md-recomp/bizhawk_p17_z80rhythm_v16.lua` | **v16 dump 脚本（P19 必需前置，HV 锚定，待用户运行）**|
+| `project/md-recomp/bizhawk_p17_z80rhythm_v15.lua` | v15 脚本（已被 v16 取代：无行位数据）|
+| `verification/p18-clock-tail-20261211/report.md` | **P18 报告（链结构同构 + 时钟 -10 + v16 发布）** |
+| `verification/p18-.../data/p18_instr_trace_f735_*.csv` | **引擎指令级轨迹 ×5 窗口** |
+| `verification/p18-.../data/p18_v15_f744_events.txt` | v15 大链帧事件全序 |
+| `verification/p18-.../data/p18_frames_probe_1800_fixed.csv` | 修复版引擎帧界快照（f500/f513 列） |
+| `verification/p18-.../data/p18_metrics.txt` | ready/时钟/VRAM 度量输出 |
+| `verification/p17-busreq-nobank-20261211/report.md` | P17 报告（链标定 + ADR-0039） |
+| `docs/adr/adr-0039-busreq-no-bank-during-grant.md` | P17 决策（accepted） |
+| `docs/next-steps-P18.md` | **P19 工作序（取代 next-steps-P17.md）** |
+| `crates/md-runtime/examples/p17_chain_probe.rs` | YM 写/轮询/忙轮周期级轨迹 |
+| `crates/md-runtime/examples/p17_frames_probe.rs` | **帧界快照（本轮修复索引 + f500/f513 列）** |
+| `crates/md-runtime/src/system.rs` | ADR-0039 修复本体（本轮未动） |
+| `tools/dis68k.py` | 68k 反汇编（capstone，本轮链解码主工具）|
 
 ## 8. 交付物现状
 
-- 本轮交付包（第二十二轮·v15 发布轮）：
-  `md-recomp-<交付日时分秒>.tar.gz`（完整代码 + 文档 + lua 脚本
-  （v2-v15）+ verification 数据含 p11-p17 + dump/v11-v13 + 第九次
-  重固化 m1 基线 + golden 自动护栏 + 新探针 p17_* + **v15 dump 脚本
-  （P18 主前置）**；**不含 ROM**（约定）、不含 `target/`、不含
-  `.git/`）。
-- 上一包：第二十一轮（P17，含 v14）；更早各轮均留在 download/ 供回溯。
+- 本轮交付包（第二十三轮·P18 分析轮）：`md-recomp-<交付日时分秒>.tar.gz`
+  （完整代码 + 文档 + lua 脚本（v2-v16）+ verification 数据含 p11-p18
+  + dump/v13+v15 + 第九次固化 m1 基线 + golden 自动护栏 + 修复版探针 +
+  **v16 dump 脚本（P19 主前置）**；**不含 ROM**（约定）、不含 `target/`、
+  不含 `.git/`）。
+- 上一包：第二十二轮（v15 发布轮）；更早各轮均留在 download/ 供回溯。

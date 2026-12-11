@@ -71,7 +71,7 @@ fn main() {
                     f, line, n,
                     sys.cpu.ipl, sys.cpu.int_pending, sys.hint_pending_deferred,
                     sys.h_counter, sys.vdp.regs[0], sys.vdp.regs[10],
-                    sys.wram[0xF50E - 0xF000],
+                    sys.wram[0xF50E],
                 );
                 prev_fire = now_fire;
             }
@@ -81,7 +81,7 @@ fn main() {
                     "{},{},SAMPLE,fire={} hctr={} r0={:02X} r10={:02X} f50e={:02X} pend={:?} defr={}",
                     f, line, sys.hint_fire_count, sys.h_counter,
                     sys.vdp.regs[0], sys.vdp.regs[10],
-                    sys.wram[0xF50E - 0xF000], sys.cpu.int_pending, sys.hint_pending_deferred,
+                    sys.wram[0xF50E], sys.cpu.int_pending, sys.hint_pending_deferred,
                 );
             }
         }

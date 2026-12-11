@@ -24,7 +24,7 @@ fn main() {
     let mut w = BufWriter::new(File::create(out).unwrap());
     writeln!(
         w,
-        "frame,phase,f1f2a,f1f2b,ready_1f2a,f50e,f516,f510,f512,z80_pc,z80_bank,halted,ym_w68k,ym_wz80"
+        "frame,phase,f1f2a,f1f2b,ready_1f2a,f50e,f516,f510,f512,f500,f513,z80_pc,z80_bank,halted,ym_w68k,ym_wz80"
     )
     .unwrap();
 
@@ -37,16 +37,18 @@ fn main() {
         for phase in ["VE", "VS"] {
             writeln!(
                 w,
-                "{},{},{:02X},{:02X},{:04X},{:02X},{:02X},{:02X},{:02X},{:04X},{},{},{},{}",
+                "{},{},{:02X},{:02X},{:04X},{:02X},{:02X},{:02X},{:02X},{:02X},{:02X},{:04X},{},{},{},{}",
                 f,
                 phase,
                 a,
                 b,
                 word,
-                sys.wram[0xF50E - 0xF000],
-                sys.wram[0xF516 - 0xF000],
-                sys.wram[0xF510 - 0xF000],
-                sys.wram[0xF512 - 0xF000],
+                sys.wram[0xF50E],
+                sys.wram[0xF516],
+                sys.wram[0xF510],
+                sys.wram[0xF512],
+                sys.wram[0xF500],
+                sys.wram[0xF513],
                 sys.z80.pc,
                 sys.z80.bank,
                 sys.z80.halted as u8,
