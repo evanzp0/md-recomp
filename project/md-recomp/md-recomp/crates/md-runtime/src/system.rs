@@ -399,9 +399,19 @@ impl System {
                 if cpu.halted {
                     // 68k 停摆至行末（STOP/idle）：剩余行周期计入 Z80 债务
                     // —— 真机 68k 停摆时 Z80 独占主时钟（ADR-0019）。
-                    z80_debt += (CYCLES_PER_LINE - line_cycle) as u64;
+                    if !parts.z80.busreq {
+                        z80_debt += (CYCLES_PER_LINE - line_cycle) as u64;
+                    }
                     line_cycle = CYCLES_PER_LINE;
-                } else {
+                } else if !parts.z80.busreq {
+                    // ADR-0039（P17）：busreq 授予期间 Z80 时钟停摆，不积账。
+                    // 真机/GPGX 语义：授予期 Z80 周期按空转消费（GPGX
+                    // z80_run 直接消费全部周期为 idle），释放后从冻结点
+                    // 继续、无欠账补跑。旧实现（ADR-0019 偶然行为）授予期
+                    // 照常累积债务，释放窗口内以数倍速率补跑 → Z80 总在
+                    // 释放窗口冲到下一个 $1F2A=40 写点被冻结 → 68k 轮询
+                    // 相位锁定抓到忙标志 → 大编程链路每笔写多 0.5-1 次
+                    // 忙轮（实测 1.5 次/笔），链闭合 372 行 vs GPGX 262 行。
                     z80_debt += c as u64;
                 }
                 // ADR-0019：Z80 指令边界交织执行。每条 68k 指令后把累积
